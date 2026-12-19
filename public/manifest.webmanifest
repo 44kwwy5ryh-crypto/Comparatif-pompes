@@ -1,0 +1,10 @@
+{
+  "name": "Comparateur énergétique pompes – Irripiscine L'Isle-Jourdain",
+  "short_name": "Comparateur pompes",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0a5ea8",
+  "lang": "fr",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
