@@ -1,3 +1,4 @@
+import logoUrl from './assets/logo-irripiscine.png';
 import { useEffect, useMemo, useState } from 'react';
 import { GENERIC_CV } from './data/catalog';
 import { DEFAULT_FIXED_SCHEDULE, DEFAULT_TARIFF, DEFAULT_VARIABLE_PROFILE, STORE_NAME } from './data/defaults';
@@ -80,10 +81,8 @@ export default function App() {
     <div className="app">
       <header className="topbar no-print">
         <button className="brand" onClick={() => newSim('home')} aria-label="Accueil">
-          <span className="logo" aria-hidden="true">
-            <svg viewBox="0 0 64 64" width="34" height="34"><rect width="64" height="64" rx="14" fill="#0a5ea8" /><path d="M10 40c6-6 10-6 16 0s10 6 16 0 10-6 12-2v12H10z" fill="#fff" /><circle cx="44" cy="20" r="8" fill="#2fa84f" /></svg>
-          </span>
-          <span><strong>Irripiscine</strong> <span className="muted">L'Isle-Jourdain</span><br /><span className="small muted">Comparateur énergétique de pompes</span></span>
+          <img src={logoUrl} alt="Irripiscine by Irrijardin" className="logo-img" />
+          <span className="brand-text"><strong>L'Isle-Jourdain</strong><br /><span className="small muted">Comparateur énergétique de pompes</span></span>
         </button>
         <nav className="tools">
           <button className="btn" onClick={() => newSim(mode === 'home' ? 'home' : mode)}>Nouvelle simulation</button>
@@ -96,7 +95,10 @@ export default function App() {
       </header>
 
       {s && <div className="print-only print-head">
-        <h1>{STORE_NAME} – Comparaison énergétique de pompes de piscine</h1>
+        <div className="print-brand">
+          <img src={logoUrl} alt="Irripiscine by Irrijardin" className="print-logo" />
+          <h1>{STORE_NAME} – Comparaison énergétique de pompes de piscine</h1>
+        </div>
         <p>Simulation du {today()} · {mode === 'existing' ? 'Piscine existante : conservation de la pompe en place vs remplacement par une pompe variable' : 'Piscine neuve / remplacement obligatoire : pompe fixe vs pompe variable'}</p>
         <p>Tarif : {num(settings.tariff.eurPerKWh, 4)} €/kWh TTC ({settings.tariff.label}, {settings.tariff.date}) · Pompe fixe : {num(settings.fixedSchedule.reduce((a, m) => a + m.days * m.hoursPerDay, 0))} h/an · Pompe variable : {s?.variable.result?.profileName ?? '—'}</p>
       </div>}

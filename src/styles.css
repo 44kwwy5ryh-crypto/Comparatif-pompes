@@ -33,7 +33,11 @@ input.invalid { border-color: var(--red); }
 .app { max-width: 1200px; margin: 0 auto; padding: 0 16px 40px; }
 .topbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 0; border-bottom: 1px solid var(--line); background: var(--bg); position: sticky; top: 0; z-index: 5; }
 .brand { display: flex; gap: 10px; align-items: center; background: none; border: 0; cursor: pointer; text-align: left; padding: 0; }
-.brand strong { color: var(--blue); font-size: 1.15rem; }
+.brand strong { color: var(--blue); font-size: 1.05rem; }
+.logo-img { height: 46px; width: auto; display: block; background: #fff; border-radius: 8px; padding: 3px 6px; }
+.brand-text { border-left: 1px solid var(--line); padding-left: 10px; line-height: 1.25; }
+.print-brand { display: flex; align-items: center; gap: 12px; }
+.print-logo { height: 34px; width: auto; }
 .tools { display: flex; flex-wrap: wrap; gap: 6px; }
 .btn { border: 1px solid #b8c6d6; background: #fff; border-radius: 8px; padding: 0.5rem 0.85rem; cursor: pointer; min-height: 42px; }
 .btn:hover:not(:disabled) { border-color: var(--blue); color: var(--blue); }
@@ -165,6 +169,7 @@ input.invalid { border-color: var(--red); }
 .season-block { margin-bottom: 14px; }
 
 @media (max-width: 640px) {
+  .logo-img { height: 36px; }
   .topbar { position: static; }
   .app { padding: 0 10px 30px; }
   .card { padding: 12px; }
@@ -185,7 +190,7 @@ input.invalid { border-color: var(--red); }
   .print-only { display: block; }
   .screen-hidden { display: block; }
   .print-head { border-bottom: 2px solid var(--blue); margin-bottom: 8px; }
-  .print-head h1 { font-size: 16px; color: var(--blue); }
+  .print-head h1 { font-size: 14px; color: var(--blue); margin: 0; }
   .print-head p { margin: 2px 0; }
   .card, .hero { margin: 6px 0; padding: 8px 10px; break-inside: avoid; }
   .no-print-border { border: 0; padding: 0; margin: 0; }
