@@ -44,7 +44,7 @@ export function headline(c: Comparison, estimate: boolean, kept: boolean): { ton
   }
 }
 
-function SideCard({ side, tone, kept, generic }: { side: Side<EnergyResult>; tone: 'fixed' | 'variable'; kept?: boolean; generic?: boolean }) {
+function SideCard({ side, tone, kept, generic, custom }: { side: Side<EnergyResult>; tone: 'fixed' | 'variable'; kept?: boolean; generic?: boolean; custom?: boolean }) {
   const r = side.result;
   const p = side.pump;
   return (
@@ -54,6 +54,7 @@ function SideCard({ side, tone, kept, generic }: { side: Side<EnergyResult>; ton
         <h3>{side.label}</h3>
         {p && !generic && <div className="muted small">réf. magasin {p.sku}</div>}
         {generic && <div className="warn-text small">Mode générique hors catalogue : valeurs d’illustration</div>}
+        {custom && <span className="badge">programme personnalisé</span>}
       </header>
       <dl className="kv">
         <dt>Prix d'achat TTC</dt>
@@ -121,7 +122,7 @@ export function Results({ s, sim, setSim, settings }: { s: Simulation; sim: SimI
 
       <div className="sides">
         <SideCard side={f} tone="fixed" kept={f.kept} />
-        <SideCard side={v} tone="variable" generic={v.generic} />
+        <SideCard side={v} tone="variable" generic={v.generic} custom={s.customActive} />
       </div>
 
       <div className="charts-row">
@@ -165,9 +166,10 @@ export function Results({ s, sim, setSim, settings }: { s: Simulation; sim: SimI
       </div>
 
       <div className="notes-row">
-      {v.result && (v.result.corrections.length > 0 || v.result.warnings.length > 0 || (f.result?.warnings.length ?? 0) > 0) && (
+      {v.result && (s.customActive || v.result.corrections.length > 0 || v.result.warnings.length > 0 || (f.result?.warnings.length ?? 0) > 0) && (
         <section className="card notes">
           <h3>Profil retenu et points de vigilance</h3>
+          {s.customActive && <p className="alert warn small no-print">Programme de filtration personnalisé pour ce bassin : la pompe à vitesse fixe conserve son programme standard. Pour une comparaison sur la base standard commune, cliquer sur « Revenir au programme standard ».</p>}
           <p><strong>Profil effectivement retenu pour la variable :</strong> {v.result.profileName}{v.result.avgSetpoint !== null && <> · consigne moyenne annuelle {num(v.result.avgSetpoint, 2)} % {v.result.profileKind === 'pct_freq' ? 'de fréquence' : 'de vitesse'}</>}</p>
           <ul>
             {v.result.corrections.map((x) => <li key={x}>Correction de programme : {x}</li>)}
@@ -181,7 +183,7 @@ export function Results({ s, sim, setSim, settings }: { s: Simulation; sim: SimI
       <section className="card">
         <h3>Hydraulique et dimensionnement</h3>
         <ul className="small">{s.hydraulic.map((h) => <li key={h}>{h}</li>)}</ul>
-        <div className={`row wrap ${sim.volume || sim.turnoverH ? '' : 'no-print'}`}>
+        <div className="row wrap no-print">
           <label className="field">Volume du bassin (m³, facultatif)
             <input inputMode="decimal" value={sim.volume} onChange={(e) => setSim({ volume: e.target.value })} />
           </label>
@@ -193,6 +195,7 @@ export function Results({ s, sim, setSim, settings }: { s: Simulation; sim: SimI
         <label className="check no-print">
           <input type="checkbox" checked={sim.validated} onChange={(e) => setSim({ validated: e.target.checked })} /> Dimensionnement et programme validés par le vendeur pour ce bassin
         </label>
+        {sim.turnoverH && targetFlow(sim) !== null && <p className="small print-only">Débit cible théorique : {num(targetFlow(sim), 1)} m³/h (bassin {sim.volume} m³, renouvellement en {sim.turnoverH} h).</p>}
         {sim.validated ? <p className="small print-only">Dimensionnement et programme validés par le vendeur.</p> : <p className="small warn-text">Dimensionnement non encore validé : résultat indicatif.</p>}
       </section>
       </div>

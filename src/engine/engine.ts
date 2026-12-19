@@ -420,14 +420,15 @@ export function variableInputForPump(
   pump: Pump,
   generalProfile: SpeedProfile,
   tariff: number,
-  opts: { extras?: Extra[]; allowBoost?: boolean; levelBySeason?: Partial<Record<SeasonId, string>> } = {}
+  opts: { extras?: Extra[]; allowBoost?: boolean; levelBySeason?: Partial<Record<SeasonId, string>>; profileOverride?: SpeedProfile | null } = {}
 ): VariableInput | { error: string } {
   const model = pump.variableModel;
   if (!model) return { error: `La pompe ${pump.sku} n'a pas de modèle de puissance renseigné (points, fréquence ou régimes). Compléter la fiche dans le catalogue.` };
+  const custom = opts.profileOverride ?? null;
   if (model.kind === 'levels') {
     return {
       model,
-      profile: levelProfileFor(model, opts.levelBySeason),
+      profile: custom ?? levelProfileFor(model, opts.levelBySeason),
       tariff,
       extras: opts.extras,
       scenarioNote: 'Scénario de référence proposé (régime constant par période) : il ne prouve pas que ce régime suffit à filtrer le bassin. Si le débit est insuffisant, choisir le régime adapté.',
@@ -436,7 +437,7 @@ export function variableInputForPump(
   if (model.kind === 'cubic_freq') {
     return {
       model,
-      profile: { ...generalProfile, name: `${generalProfile.name} (en % de fréquence)` },
+      profile: custom ?? { ...generalProfile, name: `${generalProfile.name} (en % de fréquence)` },
       tariff,
       extras: opts.extras,
       scenarioNote: 'Scénario de simulation à valider selon le cycle Evopool et les réglages réellement programmables (puissances intermédiaires : interpolation cubique estimative entre les bornes ESPA).',
@@ -445,7 +446,7 @@ export function variableInputForPump(
   const maxRpm = pump.speedRange?.unit === 'rpm' ? pump.speedRange.max : null;
   return {
     model,
-    profile: generalProfile,
+    profile: custom ?? generalProfile,
     tariff,
     extras: opts.extras,
     allowBoost: opts.allowBoost,

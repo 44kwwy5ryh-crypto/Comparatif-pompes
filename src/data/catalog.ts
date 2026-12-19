@@ -2,7 +2,23 @@
 // « ? » du cahier des charges = null : jamais converti en 0.
 import type { DataType, Phase, Pump, VariableModel } from '../engine/types';
 
-export const CATALOG_VERSION = 1;
+export const CATALOG_VERSION = 2;
+
+/**
+ * Mises à jour à appliquer aux catalogues déjà enregistrés sur les appareils.
+ * Une fiche n'est modifiée que si sa P1 est encore celle livrée à l'origine (aucune correction locale écrasée).
+ */
+export const CATALOG_MIGRATIONS: { toVersion: number; sku: string; from: { p1W: number | null; p1Type: DataType }; to: { p1W: number; p1Type: DataType; status: string } }[] = [
+  { toVersion: 2, sku: '433641', from: { p1W: null, p1Type: 'manquante' }, to: { p1W: 720, p1Type: 'estimee', status: 'estimation (P1 non publiée)' } },
+  { toVersion: 2, sku: '433642', from: { p1W: null, p1Type: 'manquante' }, to: { p1W: 980, p1Type: 'estimee', status: 'estimation (P1 non publiée)' } },
+  { toVersion: 2, sku: '435779', from: { p1W: null, p1Type: 'manquante' }, to: { p1W: 1400, p1Type: 'estimee', status: 'estimation (P1 non publiée)' } },
+  { toVersion: 2, sku: '433645', from: { p1W: null, p1Type: 'manquante' }, to: { p1W: 1800, p1Type: 'estimee', status: 'estimation (P1 non publiée)' } },
+  { toVersion: 2, sku: '433646', from: { p1W: null, p1Type: 'manquante' }, to: { p1W: 1800, p1Type: 'estimee', status: 'estimation (P1 non publiée)' } },
+  { toVersion: 2, sku: '430844', from: { p1W: null, p1Type: 'manquante' }, to: { p1W: 1020, p1Type: 'nominale', status: 'constructeur' } },
+  { toVersion: 2, sku: '421377', from: { p1W: null, p1Type: 'manquante' }, to: { p1W: 2560, p1Type: 'provisoire', status: 'provisoire, version mono supposée' } },
+  { toVersion: 2, sku: '429327', from: { p1W: 1100, p1Type: 'nominale' }, to: { p1W: 1100, p1Type: 'nominale', status: 'constructeur (catalogue ESPA)' } },
+  { toVersion: 2, sku: '433486', from: { p1W: 1400, p1Type: 'provisoire' }, to: { p1W: 1400, p1Type: 'nominale', status: 'constructeur' } },
+];
 export const PRICE_DATE = '2026-12-19';
 
 type FixedRow = [sku: string, brand: string, range: string, cv: number | null, phase: Phase | null, price: number, p1: number | null, q: number | null, h: number | null, status: string];
@@ -28,24 +44,25 @@ const FIXED_ROWS: FixedRow[] = [
   ['439492', 'AstralPool', 'Verdon', 0.5, 'mono', 299.3, 560, 7, 10, 'notice P1 max'],
   ['439494', 'AstralPool', 'Verdon', 1, 'mono', 349.6, 960, 15.5, 10, 'notice P1 max'],
   ['439497', 'AstralPool', 'Verdon', 1.5, 'tri', 592.02, 1350, 20.5, 10, 'notice P1 max'],
-  ['433641', 'AstralPool', 'New Europa', 0.75, 'tri', 542.86, null, 9.5, null, 'P1 à relever'],
-  ['433642', 'AstralPool', 'New Europa', 1, 'mono', 632.18, null, 15.5, null, 'P1 à relever'],
-  ['435779', 'AstralPool', 'New Europa', 1.5, 'tri', 736.5, null, 19, null, 'P1 à relever'],
-  ['433645', 'AstralPool', 'New Europa', 2, 'mono', 914.12, null, 23, null, 'P1 à relever'],
-  ['433646', 'AstralPool', 'New Europa', 2, 'tri', 914.12, null, 23, null, 'P1 à relever'],
-  ['429327', 'Espa', 'Silver 15 M', 0.75, 'mono', 414.5, 1100, 15, 8, 'catalogue ESPA'],
-  ['433486', 'Espa', 'Silver 18 M', 1, 'mono', 328, 1400, 18, 8, 'provisoire, notice différente 1300 W'],
+  ['433641', 'AstralPool', 'New Europa', 0.75, 'tri', 542.86, 720, 9.5, null, 'estimation (P1 non publiée)'],
+  ['433642', 'AstralPool', 'New Europa', 1, 'mono', 632.18, 980, 15.5, null, 'estimation (P1 non publiée)'],
+  ['435779', 'AstralPool', 'New Europa', 1.5, 'tri', 736.5, 1400, 19, null, 'estimation (P1 non publiée)'],
+  ['433645', 'AstralPool', 'New Europa', 2, 'mono', 914.12, 1800, 23, null, 'estimation (P1 non publiée)'],
+  ['433646', 'AstralPool', 'New Europa', 2, 'tri', 914.12, 1800, 23, null, 'estimation (P1 non publiée)'],
+  ['429327', 'Espa', 'Silver 15 M', 0.75, 'mono', 414.5, 1100, 15, 8, 'constructeur (catalogue ESPA)'],
+  ['433486', 'Espa', 'Silver 18 M', 1, 'mono', 328, 1400, 18, 8, 'constructeur'],
   ['400525', 'AstralPool', 'Victoria Plus Silent', 1, 'mono', 745.2, 980, 16, 10, 'constructeur P1 max'],
-  ['430844', 'AstralPool', 'Victoria Plus', 1, 'tri', 745.2, null, null, null, 'génération Silent non confirmée (1020 W si 65563)'],
+  ['430844', 'AstralPool', 'Victoria Plus', 1, 'tri', 745.2, 1020, null, null, 'constructeur'],
   ['442129', 'AstralPool', 'Victoria Plus Silent', 1.5, 'mono', 589, 1400, 21.5, 10, 'constructeur P1 max'],
   ['438220', 'AstralPool', 'Victoria Plus Silent', 1.5, 'tri', 840.42, 1400, 21.5, 10, 'constructeur P1 max'],
-  ['421377', 'AstralPool', 'Victoria Plus 34 m³/h', 3, null, 963.8, null, 34, null, 'phase/génération à confirmer'],
+  ['421377', 'AstralPool', 'Victoria Plus 34 m³/h', 3, null, 963.8, 2560, 34, null, 'provisoire, version mono supposée'],
   ['430624', 'AstralPool', 'Victoria Plus Silent', 3, 'tri', 948.89, 2400, 35, 10, 'constructeur P1 max'],
 ];
 
 function p1TypeFromStatus(status: string, p1: number | null): DataType {
   if (p1 === null) return 'manquante';
   if (status.startsWith('provisoire')) return 'provisoire';
+  if (status.startsWith('estimation')) return 'estimee';
   if (status.includes('P1 max')) return 'max';
   return 'nominale';
 }
@@ -61,6 +78,16 @@ function fixedSources(brand: string, range: string): string[] {
   else if (brand === 'Espa') s.push('espa-silver', 'espa-silver-notice');
   return s;
 }
+
+const FIXED_NOTES: Record<string, string> = {
+  '433641': 'P1 estimée (le fabricant ne publie que la P2) : à remplacer par la valeur de plaque ou une mesure dès que possible.',
+  '433642': 'P1 estimée (le fabricant ne publie que la P2) : à remplacer par la valeur de plaque ou une mesure dès que possible.',
+  '435779': 'P1 estimée (le fabricant ne publie que la P2) : à remplacer par la valeur de plaque ou une mesure dès que possible.',
+  '433645': 'P1 estimée (le fabricant ne publie que la P2) : à remplacer par la valeur de plaque ou une mesure dès que possible.',
+  '433646': 'P1 estimée (le fabricant ne publie que la P2) : à remplacer par la valeur de plaque ou une mesure dès que possible.',
+  '421377': 'P1 2560 W provisoire, en supposant la version monophasée : phase et génération à confirmer sur plaque.',
+  '433486': 'P1 1400 W constructeur (une ancienne notice indiquait 1300 W).',
+};
 
 const fixedPumps: Pump[] = FIXED_ROWS.map(([sku, brand, range, cv, phase, price, p1, q, h, status]) => ({
   sku,
@@ -78,7 +105,7 @@ const fixedPumps: Pump[] = FIXED_ROWS.map(([sku, brand, range, cv, phase, price,
   headMCE: h,
   speedRange: null,
   status,
-  notes: sku === '433486' ? 'P1 1400 W provisoire : la notice indique 1300 W. À confirmer sur plaque.' : sku === '430844' ? 'Si génération Silent (réf. 65563) : 1020 W. Non confirmé, donc non utilisé.' : undefined,
+  notes: FIXED_NOTES[sku],
   photoUrl: null,
   sourceIds: fixedSources(brand, range),
   active: true,

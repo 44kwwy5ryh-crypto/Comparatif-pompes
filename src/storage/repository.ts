@@ -1,6 +1,6 @@
 // Couche de stockage interchangeable. V1 : stockage local versionné du navigateur (pas de synchronisation entre appareils).
 // Une future implémentation serveur (base partagée + espace admin authentifié) implémentera la même interface.
-import { CATALOG_VERSION, INITIAL_CATALOG } from '../data/catalog';
+import { CATALOG_MIGRATIONS, CATALOG_VERSION, INITIAL_CATALOG } from '../data/catalog';
 import type { DataType, Pump } from '../engine/types';
 import { DATA_TYPE_LABEL } from '../engine/types';
 
@@ -33,8 +33,11 @@ export const localCatalogRepository: CatalogRepository = {
     if (!raw) return structuredClone(INITIAL_CATALOG);
     try {
       const s = JSON.parse(raw) as Stored<Pump[]>;
-      if (s.version !== CATALOG_VERSION || !Array.isArray(s.data) || validateCatalog(s.data).length) return structuredClone(INITIAL_CATALOG);
-      return s.data;
+      if (!Array.isArray(s.data) || s.version > CATALOG_VERSION) return structuredClone(INITIAL_CATALOG);
+      const data = s.version < CATALOG_VERSION ? migrateCatalog(s.data, s.version) : s.data;
+      if (validateCatalog(data).length) return structuredClone(INITIAL_CATALOG);
+      if (s.version < CATALOG_VERSION) this.save(data);
+      return data;
     } catch {
       return structuredClone(INITIAL_CATALOG);
     }
@@ -49,18 +52,33 @@ export const localCatalogRepository: CatalogRepository = {
   },
 };
 
+/** Applique les mises à jour de catalogue sans écraser les corrections locales (P1 modifiée par l'utilisateur). */
+export function migrateCatalog(pumps: Pump[], fromVersion: number): Pump[] {
+  return pumps.map((p) => {
+    let out = p;
+    for (const m of CATALOG_MIGRATIONS) {
+      if (m.toVersion <= fromVersion || m.sku !== p.sku) continue;
+      if (out.p1W === m.from.p1W && out.p1Type === m.from.p1Type) out = { ...out, ...m.to };
+    }
+    return out;
+  });
+}
+
+// Les paramètres ont leur propre version, indépendante du catalogue.
+const SETTINGS_VERSION = 1;
+
 export function loadSettings<T>(fallback: T): T {
   try {
     const raw = storage()?.getItem(SETTINGS_KEY);
     if (!raw) return fallback;
     const s = JSON.parse(raw) as Stored<T>;
-    return s.version === CATALOG_VERSION ? { ...fallback, ...s.data } : fallback;
+    return s.version === SETTINGS_VERSION ? { ...fallback, ...s.data } : fallback;
   } catch {
     return fallback;
   }
 }
 export function saveSettings<T>(data: T) {
-  storage()?.setItem(SETTINGS_KEY, JSON.stringify({ version: CATALOG_VERSION, savedAt: new Date().toISOString(), data }));
+  storage()?.setItem(SETTINGS_KEY, JSON.stringify({ version: SETTINGS_VERSION, savedAt: new Date().toISOString(), data }));
 }
 export function clearSettings() {
   storage()?.removeItem(SETTINGS_KEY);

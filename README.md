@@ -25,9 +25,20 @@ Le workflow `.github/workflows/deploy.yml` lance les tests, construit l'applicat
 - La PWA (installation sur tablette, hors ligne) exige HTTPS (ou `localhost`).
 - `dist-single/index.html` fonctionne en ouvrant simplement le fichier, mais sans mode hors ligne PWA.
 
+## Personnaliser la filtration (facultatif)
+
+Sous les formulaires, l'espace repliable « Personnaliser la filtration » permet, pour la simulation en cours et la pompe variable sélectionnée :
+- de saisir le volume du bassin et, si besoin, le débit à pleine vitesse (donnée complémentaire, quand le catalogue ne le documente pas) ;
+- de modifier les plages et les consignes de chaque période (curseur ou saisie, ±5 / ±10 points, ajout et suppression de plages sans trou ni chevauchement) ;
+- de voir en temps réel vitesse moyenne, puissance moyenne, volume filtré, renouvellements, kWh, coût, économies et retour sur investissement ;
+- d'« Optimiser selon le volume du bassin » : objectifs de renouvellements par jour (hypothèses modifiables, 3 / 2 / 1 par défaut), consignes bornées aux limites documentées de la pompe. Débit estimé par la loi d'affinité à partir du débit catalogue ou saisi, jamais à partir des CV. Impossible et signalé pour les pompes à régimes (débit par régime non documenté) ou sans débit.
+
+Le mode standard (programmes de `src/data/defaults.ts` et des Paramètres) reste la base commune et n'est jamais modifié par ces réglages. « Revenir au programme standard » annule la personnalisation. La pompe fixe garde toujours son programme standard. Fonctions pures dans `src/engine/hydraulics.ts`.
+
 ## Données et stockage
 
 - Catalogue initial : `src/data/catalog.ts`. Paramètres par défaut (tarif, programmes) : `src/data/defaults.ts`. Sources : `src/data/sources.ts`.
+- Mises à jour du catalogue livré : `CATALOG_MIGRATIONS` (dans `catalog.ts`) complète les catalogues déjà enregistrés sur les appareils, sans écraser une P1 corrigée localement.
 - Les modifications faites dans l'app (« Catalogue », « Paramètres ») sont enregistrées dans le **stockage local du navigateur de l'appareil**, versionné. **Pas de synchronisation automatique entre tablettes/PC** : utiliser Exporter / Importer (JSON ou CSV `;`).
 - Synchronisation future : `src/storage/repository.ts` définit l'interface `CatalogRepository`. Une implémentation serveur (base partagée + espace admin authentifié côté serveur) peut la remplacer sans toucher au moteur. Ne jamais mettre d'identifiant ni de mot de passe dans le code client.
 

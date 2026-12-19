@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { compare, computeFixed, computeVariable, cubicFreqPower, parseFr, resolvePower, toWatts, validateSlots, variableInputForPump } from './engine';
 import { DEFAULT_FIXED_SCHEDULE, DEFAULT_VARIABLE_PROFILE } from '../data/defaults';
 import { INITIAL_CATALOG, genericVariablePump } from '../data/catalog';
-import { validateCatalog } from '../storage/repository';
+import { migrateCatalog, validateCatalog } from '../storage/repository';
+import { clampProfile, DEFAULT_TURNOVER_TARGETS, fixedDailyFlow, moveBoundary, optimizeForVolume, removeSlot, setpointLimits, shiftSeason, splitLongestSlot, variableDailyFlow } from './hydraulics';
 import type { Pump } from './types';
 
 const T = 0.2001;
@@ -156,12 +157,127 @@ describe('saisies et catalogue', () => {
   it('catalogue initial valide, clés uniques, P1 manquantes non nulles', () => {
     expect(validateCatalog(INITIAL_CATALOG)).toEqual([]);
     expect(INITIAL_CATALOG.filter((p) => p.p1W === 0).length).toBe(0);
-    expect(pump('433641').p1W).toBeNull();
+    expect(pump('433641').p1W).toBe(720);
+    expect(pump('433641').p1Type).toBe('estimee');
   });
   it('nouveau produit ajouté sans modifier le moteur', () => {
     const nouveau: Pump = { ...pump('443047'), sku: 'TEST-1', range: 'Pompe test', variableModel: { kind: 'points', unit: 'pct_rpm', belowMin: 'error', points: [40, 100].map((s, i) => ({ setpoint: s, unit: 'pct_rpm' as const, watts: [100, 1000][i], dataType: 'mesuree' as const })) } };
     expect(validateCatalog([...INITIAL_CATALOG, nouveau])).toEqual([]);
     expect(runPump(nouveau).ok).toBe(true);
     expect(validateCatalog([...INITIAL_CATALOG, { ...nouveau, sku: '443047' }]).length).toBeGreaterThan(0);
+  });
+});
+
+describe('compléments P1 (catalogue v2)', () => {
+  const expected: [string, number, string][] = [
+    ['433641', 720, 'estimee'], ['433642', 980, 'estimee'], ['435779', 1400, 'estimee'], ['433645', 1800, 'estimee'], ['433646', 1800, 'estimee'],
+    ['430844', 1020, 'nominale'], ['421377', 2560, 'provisoire'], ['429327', 1100, 'nominale'], ['433486', 1400, 'nominale'],
+  ];
+  it('valeurs et nature des données', () => {
+    for (const [sku, w, t] of expected) {
+      expect(pump(sku).p1W).toBe(w);
+      expect(pump(sku).p1Type).toBe(t);
+    }
+  });
+  it('prix et autres caractéristiques conservés', () => {
+    expect(pump('433641').priceTTC).toBe(542.86);
+    expect(pump('421377').phase).toBeNull();
+    expect(pump('421377').flowM3h).toBe(34);
+  });
+  it('valeur estimée utilisable immédiatement et signalée', () => {
+    const r = computeFixed(pump('433642').p1W, pump('433642').p1Type, DEFAULT_FIXED_SCHEDULE, T);
+    expect(r.ok).toBe(true);
+    close(r.kWh, 3176 * 0.98);
+    expect(r.isEstimate).toBe(true);
+  });
+  it('migration d’un catalogue local v1 sans écraser une P1 corrigée', () => {
+    const v1 = INITIAL_CATALOG.map((p) => (['433641', '433642'].includes(p.sku) ? { ...p, p1W: null, p1Type: 'manquante' as const } : p));
+    v1.find((p) => p.sku === '433642')!.p1W = 1000;
+    v1.find((p) => p.sku === '433642')!.p1Type = 'mesuree';
+    const m = migrateCatalog(v1, 1);
+    expect(m.find((p) => p.sku === '433641')!.p1W).toBe(720);
+    expect(m.find((p) => p.sku === '433642')!.p1W).toBe(1000);
+    expect(m.find((p) => p.sku === '433642')!.p1Type).toBe('mesuree');
+  });
+});
+
+describe('programme personnalisé et hydraulique', () => {
+  const calita = pump('441868');
+  const lim = setpointLimits(calita.variableModel!)!;
+  it('limites du modèle (boost exclu, Silen 40–100 % fréquence, régimes sans %)', () => {
+    expect(lim).toEqual({ min: 50, max: 100, unit: 'pct_rpm' });
+    expect(setpointLimits(calita.variableModel!, true)!.max).toBe(105);
+    expect(setpointLimits(pump('429675').variableModel!)).toEqual({ min: 40, max: 100, unit: 'pct_freq' });
+    expect(setpointLimits(pump('440828').variableModel!)).toBeNull();
+  });
+  it('programme personnalisé identique au standard → mêmes résultats', () => {
+    const custom = clampProfile(DEFAULT_VARIABLE_PROFILE, lim);
+    const inp = variableInputForPump(calita, DEFAULT_VARIABLE_PROFILE, T, { profileOverride: custom });
+    if ('error' in inp) throw new Error();
+    close(computeVariable(inp).kWh, 1700.832);
+  });
+  it('sans personnalisation, le standard est inchangé', () => {
+    const inp = variableInputForPump(calita, DEFAULT_VARIABLE_PROFILE, T, { profileOverride: null });
+    if ('error' in inp) throw new Error();
+    close(computeVariable(inp).kWh, 1700.832);
+  });
+  it('±5 / ±10 points bornés aux limites', () => {
+    const p = clampProfile(DEFAULT_VARIABLE_PROFILE, lim);
+    const up = shiftSeason(p, 'high', 10, lim);
+    expect(up.seasons.high.map((s) => s.setpoint)).toEqual([60, 70, 90, 70]);
+    expect(up.seasons.mid).toEqual(p.seasons.mid);
+    expect(shiftSeason(p, 'winter', -10, lim).seasons.winter[0].setpoint).toBe(50);
+    expect(shiftSeason(up, 'high', 10, lim).seasons.high[2].setpoint).toBe(100);
+  });
+  it('ajout, suppression et déplacement de plages sans trou ni chevauchement', () => {
+    const hs = DEFAULT_VARIABLE_PROFILE.seasons.high;
+    expect(validateSlots(splitLongestSlot(hs))).toEqual([]);
+    expect(splitLongestSlot(hs).length).toBe(5);
+    expect(validateSlots(removeSlot(hs, 1))).toEqual([]);
+    expect(validateSlots(moveBoundary(hs, 1, 'end', 11))).toEqual([]);
+    expect(validateSlots(moveBoundary(hs, 0, 'start', 21))).toEqual([]);
+    expect(validateSlots(splitLongestSlot([{ start: 0, end: 24, setpoint: 50 }]))).toEqual([]);
+  });
+  it('volume filtré et renouvellements (loi d’affinité, Q catalogue)', () => {
+    const f = variableDailyFlow(clampProfile(DEFAULT_VARIABLE_PROFILE, lim), calita.variableModel!, 17.8, 50)!;
+    // haute saison : 17,8 × (11×0,5 + 3×0,6 + 8×0,8 + 2×0,6) = 17,8 × 14,9
+    close(f[0].m3PerDay, 17.8 * 14.9);
+    close(f[0].turnovers!, (17.8 * 14.9) / 50);
+    expect(variableDailyFlow(DEFAULT_VARIABLE_PROFILE, pump('440828').variableModel!, 22, 50)).toBeNull();
+    expect(variableDailyFlow(DEFAULT_VARIABLE_PROFILE, calita.variableModel!, null, 50)).toBeNull();
+    const fx = fixedDailyFlow(DEFAULT_FIXED_SCHEDULE, 15.5, 50)!;
+    close(fx[0].m3PerDay, (15.5 * (360 + 496 + 496)) / 92);
+  });
+  it('optimisation : objectifs atteints dans les limites, jamais sans volume ni débit', () => {
+    const base = clampProfile(DEFAULT_VARIABLE_PROFILE, lim);
+    const r = optimizeForVolume(base, calita.variableModel!, 17.8, 100, DEFAULT_TURNOVER_TARGETS, { headKnown: true, flowFromUser: false });
+    expect(r.profile).not.toBeNull();
+    for (const s of ['high', 'mid', 'winter'] as const) {
+      expect(validateSlots(r.profile!.seasons[s])).toEqual([]);
+      for (const sl of r.profile!.seasons[s]) {
+        expect(sl.setpoint as number).toBeGreaterThanOrEqual(50);
+        expect(sl.setpoint as number).toBeLessThanOrEqual(100);
+      }
+    }
+    const f = variableDailyFlow(r.profile!, calita.variableModel!, 17.8, 100)!;
+    expect(f[0].turnovers!).toBeGreaterThan(2.8);
+    expect(f[0].turnovers!).toBeLessThan(3.3);
+    const inp = variableInputForPump(calita, DEFAULT_VARIABLE_PROFILE, T, { profileOverride: r.profile });
+    if ('error' in inp) throw new Error();
+    expect(computeVariable(inp).ok).toBe(true);
+    expect(optimizeForVolume(base, calita.variableModel!, 17.8, null, DEFAULT_TURNOVER_TARGETS, { headKnown: true, flowFromUser: false }).profile).toBeNull();
+    expect(optimizeForVolume(base, calita.variableModel!, null, 40, DEFAULT_TURNOVER_TARGETS, { headKnown: true, flowFromUser: false }).profile).toBeNull();
+    expect(optimizeForVolume(base, pump('440828').variableModel!, 22, 40, DEFAULT_TURNOVER_TARGETS, { headKnown: false, flowFromUser: false }).profile).toBeNull();
+  });
+  it('optimisation : vitesse minimale déjà suffisante signalée (petit bassin)', () => {
+    const base = clampProfile(DEFAULT_VARIABLE_PROFILE, lim);
+    const r = optimizeForVolume(base, calita.variableModel!, 17.8, 40, DEFAULT_TURNOVER_TARGETS, { headKnown: true, flowFromUser: false });
+    expect(r.profile!.seasons.high.every((s) => s.setpoint === 50)).toBe(true);
+    expect(r.notes.some((n) => n.includes('vitesse minimale documentée'))).toBe(true);
+  });
+  it('optimisation : pompe insuffisante signalée', () => {
+    const base = clampProfile(DEFAULT_VARIABLE_PROFILE, lim);
+    const r = optimizeForVolume(base, calita.variableModel!, 17.8, 400, DEFAULT_TURNOVER_TARGETS, { headKnown: true, flowFromUser: false });
+    expect(r.notes.some((n) => n.includes('insuffisante'))).toBe(true);
   });
 });

@@ -8,6 +8,7 @@ import { DATA_TYPE_LABEL } from './engine/types';
 import { localCatalogRepository, loadSettings, saveSettings } from './storage/repository';
 import { CatalogManager } from './ui/CatalogManager';
 import { Details } from './ui/Details';
+import { FiltrationCustomizer } from './ui/FiltrationCustomizer';
 import { eur, num, priceInput, today, watts } from './ui/format';
 import { Methodology } from './ui/Methodology';
 import { PumpPicker } from './ui/PumpPicker';
@@ -100,7 +101,7 @@ export default function App() {
           <h1>{STORE_NAME} – Comparaison énergétique de pompes de piscine</h1>
         </div>
         <p>Simulation du {today()} · {mode === 'existing' ? 'Piscine existante : conservation de la pompe en place vs remplacement par une pompe variable' : 'Piscine neuve / remplacement obligatoire : pompe fixe vs pompe variable'}</p>
-        <p>Tarif : {num(settings.tariff.eurPerKWh, 4)} €/kWh TTC ({settings.tariff.label}, {settings.tariff.date}) · Pompe fixe : {num(settings.fixedSchedule.reduce((a, m) => a + m.days * m.hoursPerDay, 0))} h/an · Pompe variable : {s?.variable.result?.profileName ?? '—'}</p>
+        <p>Tarif : {num(settings.tariff.eurPerKWh, 4)} €/kWh TTC ({settings.tariff.label}, {settings.tariff.date}) · Pompe fixe : {num(settings.fixedSchedule.reduce((a, m) => a + m.days * m.hoursPerDay, 0))} h/an · Pompe variable : {s?.variable.result?.profileName ?? '—'}{s?.customActive ? ' (la pompe fixe garde le programme standard)' : ''}{s?.flow.volume ? ` · Bassin : ${num(s.flow.volume)} m³` : ''}</p>
       </div>}
 
       {flash && <div className="flash no-print" role="status">{flash}</div>}
@@ -215,6 +216,7 @@ export default function App() {
 
         {s && (s.fixed.result || s.variable.result || s.missing.length > 0) && (
           <>
+            <FiltrationCustomizer s={s} sim={sim} setSim={setSim} settings={settings} />
             <Results s={s} sim={sim} setSim={setSim} settings={settings} />
             <section className="card no-print-border">
               <div className="row wrap no-print">
@@ -225,7 +227,7 @@ export default function App() {
               </div>
               {(detailOpen || sim.printDetail) && (
                 <div id="detail" className={`${detailOpen ? '' : 'screen-hidden'} ${sim.printDetail ? 'print-page' : 'no-print'}`}>
-                  <Details fixed={s.fixed.result} variable={s.variable.result} tariff={settings.tariff.eurPerKWh} fixedLabel={s.fixed.label} variableLabel={s.variable.label} />
+                  <Details fixed={s.fixed.result} variable={s.variable.result} tariff={settings.tariff.eurPerKWh} fixedLabel={s.fixed.label} variableLabel={s.variable.label} flow={s.flow} />
                 </div>
               )}
             </section>

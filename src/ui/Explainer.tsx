@@ -2,6 +2,7 @@
 // Tout provient des résultats du moteur (aucun calcul ni valeur en dur ici).
 import type { SeasonResult, SlotRow } from '../engine/engine';
 import { SOURCES } from '../data/sources';
+import { DATA_TYPE_LABEL, ESTIMATE_TYPES } from '../engine/types';
 import { DEFAULT_TARIFF } from '../data/defaults';
 import { eur, hour, kwh, num, ok, watts } from './format';
 import type { Settings, Simulation } from './simulation';
@@ -91,11 +92,12 @@ export function Explainer({ s, settings }: { s: Simulation; settings: Settings }
           </table>
           <div className="ex-keys">
             <div className="ex-key"><span>Fonctionnement sur l'année</span><strong>{num(fixedHours)} heures</strong></div>
-            <div className="ex-key"><span>Puissance électrique absorbée (P1)</span><strong>{watts(s.fixed.p1W)}</strong></div>
+            <div className="ex-key"><span>Puissance électrique absorbée (P1)</span><strong>{watts(s.fixed.p1W)}</strong>{s.fixed.p1W !== null && <em className="ex-dtype">{DATA_TYPE_LABEL[s.fixed.p1Type]}</em>}</div>
             <div className="ex-key"><span>Consommation annuelle</span><strong>{kwh(fixedBaseKWh)}</strong></div>
             {ok(fixedBaseKWh) && ok(s.fixed.p1W) && (
               <p className="ex-formula">{num(s.fixed.p1W)} W = {num(s.fixed.p1W / 1000, 3)} kW<br />{num(s.fixed.p1W / 1000, 3)} kW × {num(fixedHours)} h = <strong>{kwh(fixedBaseKWh)}</strong></p>
             )}
+            {ESTIMATE_TYPES.includes(s.fixed.p1Type) && <p className="ex-note">Puissance {DATA_TYPE_LABEL[s.fixed.p1Type]} : la valeur exacte figure sur la plaque signalétique de la pompe.</p>}
             {f && f.extrasKWh > 0 && <p className="small">+ ajouts personnalisés : {kwh(f.extrasKWh)}</p>}
           </div>
         </div>
@@ -115,13 +117,16 @@ export function Explainer({ s, settings }: { s: Simulation; settings: Settings }
               <span className="tl-grad" style={{ background: `linear-gradient(90deg, ${shade(0, 1)}, ${shade(1, 1)})` }} />
               <span>faible → forte (jusqu'à {watts(maxW)})</span>
             </div>
-            {v.seasons.map((ss) => (
+            {v.seasons.map((ss, si) => (
               <div key={ss.season.id} className="ex-season" style={{ borderLeftColor: SEASON_COLOR[ss.season.id] }}>
                 <div className="ex-season-head">
                   <h4><span aria-hidden="true">{SEASON_ICON[ss.season.id]}</span> {ss.season.label} <span className="muted">· {ss.season.months} · {ss.days} jours</span></h4>
                   <div className="ex-season-stats">
                     <span><strong>{num(ss.kWhPerDay, 2)} kWh</strong> / jour</span>
                     <span><strong>{kwh(ss.kWh)}</strong> sur la période</span>
+                    {s.flow.variable?.[si] && ok(s.flow.variable[si].m3PerDay) && (
+                      <span>≈ <strong>{num(s.flow.variable[si].m3PerDay, 0)} m³</strong> filtrés / jour{s.flow.variable[si].turnovers != null && <> · <strong>{num(s.flow.variable[si].turnovers!, 1)}</strong> renouvellement(s)</>}</span>
+                    )}
                   </div>
                 </div>
                 <Timeline s={ss} maxW={maxW} />
@@ -148,6 +153,8 @@ export function Explainer({ s, settings }: { s: Simulation; settings: Settings }
               <div className="ex-key"><span>Consommation annuelle</span><strong>{kwh(v.kWh - v.extrasKWh)}</strong></div>
             </div>
             <p className="ex-formula">{v.seasons.map((ss) => `${num(ss.kWhPerDay, 3)} kWh × ${ss.days} j`).join(' + ')} = <strong>{kwh(v.kWh - v.extrasKWh)}</strong>{v.extrasKWh > 0 && <> (+ ajouts personnalisés {kwh(v.extrasKWh)})</>}</p>
+            {s.customActive && <p className="ex-note">Programme de filtration personnalisé pour votre bassin{s.flow.volume ? ` (${num(s.flow.volume)} m³)` : ''} : la pompe à vitesse fixe conserve son programme standard.</p>}
+            {s.flow.variable && <p className="small muted">Volumes filtrés : estimation théorique à partir du débit de la pompe ({num(s.flow.qFull)} m³/h à pleine vitesse{s.flow.qFromUser ? ', valeur saisie' : ''}) ; le débit réel dépend de votre installation.</p>}
             {v.isEstimate && <p className="ex-note">Certaines puissances sont des estimations ou des interpolations entre valeurs constructeur ; elles sont signalées dans le détail technique.</p>}
           </>
         )}

@@ -17,7 +17,9 @@ Un prix modifié dans une simulation (remise, promotion) **ne modifie pas le cat
 
 ## Dans le code (catalogue livré par défaut)
 
-Ajouter une entrée dans `src/data/catalog.ts` (`FIXED_ROWS` pour une fixe, `variablePumps` pour une variable), et ses sources dans `src/data/sources.ts`. Le moteur n'a pas à être modifié. Lancer `npm test` : le test « catalogue initial valide » vérifie l'unicité des références et la cohérence des unités. Pour forcer les appareils à recharger le nouveau catalogue par défaut, incrémenter `CATALOG_VERSION` (les modifications locales seront alors remplacées ; les exporter avant).
+Ajouter une entrée dans `src/data/catalog.ts` (`FIXED_ROWS` pour une fixe, `variablePumps` pour une variable), et ses sources dans `src/data/sources.ts`. Le moteur n'a pas à être modifié. Lancer `npm test` : le test « catalogue initial valide » vérifie l'unicité des références et la cohérence des unités. Pour transmettre une correction aux appareils qui ont déjà un catalogue enregistré : incrémenter `CATALOG_VERSION` et ajouter une entrée dans `CATALOG_MIGRATIONS` (référence, valeur d'origine, nouvelle valeur). La fiche n'est mise à jour que si l'appareil a encore la valeur d'origine ; une correction locale est conservée.
+
+Pour qu'une pompe variable puisse être optimisée selon le volume, renseigner son débit à pleine vitesse (et la hauteur H si connue) ; sinon la vendeuse peut saisir le débit dans « Personnaliser la filtration ».
 
 ## Format CSV
 

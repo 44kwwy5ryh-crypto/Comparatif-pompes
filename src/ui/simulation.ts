@@ -2,6 +2,7 @@
 import { genericVariablePump } from '../data/catalog';
 import { compare, Comparison, computeFixed, computeVariable, FixedResult, parseFr, toWatts, variableInputForPump, VariableResult } from '../engine/engine';
 import type { DataType, Extra, FixedMonth, Pump, SeasonId, SpeedProfile, Tariff } from '../engine/types';
+import { DEFAULT_TURNOVER_TARGETS, fixedDailyFlow, SeasonFlow, Targets, variableDailyFlow } from '../engine/hydraulics';
 
 export type Mode = 'home' | 'existing' | 'new';
 
@@ -34,6 +35,19 @@ export interface SimInput {
   turnoverH: string;
   validated: boolean;
   printDetail: boolean;
+  /** Programme personnalisé, lié à la pompe variable pour laquelle il a été créé. null = programme standard. */
+  custom: CustomFiltration | null;
+  /** Débit à pleine vitesse saisi (donnée complémentaire) ; '' = débit catalogue. */
+  flowFull: string;
+  targets: Targets;
+}
+
+export interface CustomFiltration {
+  key: string; // référence de la pompe variable
+  profile: SpeedProfile;
+  multiLevelConfirmed: boolean;
+  optimized: boolean;
+  notes: string[];
 }
 
 export const EMPTY_SIM: SimInput = {
@@ -55,6 +69,9 @@ export const EMPTY_SIM: SimInput = {
   turnoverH: '',
   validated: false,
   printDetail: false,
+  custom: null,
+  flowFull: '',
+  targets: DEFAULT_TURNOVER_TARGETS,
 };
 
 export interface Side<R> {
@@ -70,8 +87,21 @@ export interface Side<R> {
   error?: string;
 }
 
+export interface FlowInfo {
+  qFull: number | null; // débit pompe variable à pleine vitesse (m³/h)
+  qFromUser: boolean;
+  headKnown: boolean;
+  qFixed: number | null;
+  volume: number | null;
+  variable: SeasonFlow[] | null;
+  fixed: SeasonFlow[] | null;
+  reason: string | null; // pourquoi le volume filtré de la variable n'est pas estimable
+}
+
 export interface Simulation {
   mode: Mode;
+  customActive: boolean;
+  flow: FlowInfo;
   fixed: Side<FixedResult> & { kept: boolean };
   variable: Side<VariableResult> & { generic: boolean };
   comparison: Comparison | null;
@@ -122,10 +152,11 @@ export function runSimulation(mode: Mode, sim: SimInput, settings: Settings, cat
   const vPrice = vOverride ?? vPump?.priceTTC ?? null;
   if (vPump && vPrice === null) missing.push(generic ? 'Prix TTC de la pompe variable (mode générique : à saisir)' : 'Prix de la pompe variable');
   const vInst = install(sim.varInstall);
+  const customActive = !!(vPump && sim.custom && sim.custom.key === vPump.sku);
   let vRes: VariableResult | null = null;
   let vErr: string | undefined;
   if (vPump) {
-    const inp = variableInputForPump(vPump, settings.profile, tariff, { extras: settings.extrasVariable, allowBoost: settings.allowBoost, levelBySeason: settings.levelBySeason });
+    const inp = variableInputForPump(vPump, settings.profile, tariff, { extras: settings.extrasVariable, allowBoost: settings.allowBoost, levelBySeason: settings.levelBySeason, profileOverride: customActive ? sim.custom!.profile : null });
     if ('error' in inp) vErr = inp.error;
     else vRes = computeVariable(inp);
   }
@@ -159,7 +190,39 @@ export function runSimulation(mode: Mode, sim: SimInput, settings: Settings, cat
   if (vRes && vRes.profileKind !== 'level') hydraulic.push('Une basse vitesse ou un programme de 4 h/j ne garantit pas la protection contre le gel.');
   if (vPump && vPump.phase === 'mono' && fp?.phase === 'tri') hydraulic.push('Pompe fixe triphasée / pompe variable monophasée : vérifier l’alimentation électrique.');
 
-  return { mode, fixed, variable, comparison, missing, hydraulic };
+  // ---- débit, volume filtré, renouvellements (estimations théoriques, jamais déduites des CV)
+  const volume = parseFr(sim.volume);
+  const vol = volume !== null && volume > 0 ? volume : null;
+  const userQ = parseFr(sim.flowFull);
+  const qFromUser = userQ !== null && userQ > 0;
+  const qFull = qFromUser ? userQ : vPump?.flowM3h ?? null;
+  const qFixed = mode === 'new' ? fixed.pump?.flowM3h ?? null : null;
+  let reason: string | null = null;
+  let vFlow: SeasonFlow[] | null = null;
+  if (vPump?.variableModel && vRes) {
+    if (vPump.variableModel.kind === 'levels') reason = 'Débit par régime (bas, moyen, haut) non documenté : volume filtré non estimable.';
+    else if (qFull === null) reason = 'Débit de la pompe variable non documenté : saisir le débit à pleine vitesse pour estimer le volume filtré.';
+    else vFlow = variableDailyFlow(customActive ? sim.custom!.profile : effectiveProfile(vRes), vPump.variableModel, qFull, vol);
+  }
+  const flow: FlowInfo = {
+    qFull,
+    qFromUser,
+    headKnown: qFromUser || (vPump?.headMCE ?? null) !== null,
+    qFixed,
+    volume: vol,
+    variable: vFlow,
+    fixed: fixedDailyFlow(settings.fixedSchedule, qFixed, vol),
+    reason,
+  };
+
+  return { mode, customActive, flow, fixed, variable, comparison, missing, hydraulic };
+}
+
+/** Programme effectivement utilisé par le moteur (consignes après adaptation au modèle). */
+export function effectiveProfile(r: VariableResult): SpeedProfile {
+  const seasons = {} as SpeedProfile['seasons'];
+  for (const ss of r.seasons) seasons[ss.season.id] = ss.slots.map((sl) => ({ start: sl.start, end: sl.end, setpoint: sl.used }));
+  return { id: 'effective', name: r.profileName, seasons };
 }
 
 /** Débit cible théorique pour un volume et une durée de renouvellement saisis par le vendeur. */

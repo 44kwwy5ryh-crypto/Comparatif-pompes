@@ -2,9 +2,10 @@ import type { FixedResult, VariableResult } from '../engine/engine';
 import { DATA_TYPE_LABEL } from '../engine/types';
 import { DayChart } from './Charts';
 import { eur, hour, num, watts } from './format';
+import type { FlowInfo } from './simulation';
 
 /** Détail des calculs : tout provient du moteur central (aucune valeur saisie en dur). */
-export function Details({ fixed, variable, tariff, fixedLabel, variableLabel }: { fixed: FixedResult | null; variable: VariableResult | null; tariff: number; fixedLabel: string; variableLabel: string }) {
+export function Details({ fixed, variable, tariff, fixedLabel, variableLabel, flow }: { fixed: FixedResult | null; variable: VariableResult | null; tariff: number; fixedLabel: string; variableLabel: string; flow?: FlowInfo }) {
   return (
     <div className="details">
       <h3>Formules</h3>
@@ -12,6 +13,7 @@ export function Details({ fixed, variable, tariff, fixedLabel, variableLabel }: 
         <li>Pompe fixe, par mois : énergie (kWh) = P1 (W) / 1000 × jours × heures/jour ; coût = énergie × tarif ({num(tariff, 4)} €/kWh). Somme des 12 mois, sans arrondi intermédiaire.</li>
         <li>Pompe variable, par plage : kWh/jour = P1 de la plage (W) × durée (h) / 1000 ; somme des plages × jours de la période ; somme des périodes ; coût = kWh × tarif.</li>
         <li>La P1 maximale n'est jamais multipliée par la vitesse moyenne. Consigne moyenne (pondérée par les heures) et puissance moyenne (kWh × 1000 / heures) sont calculées séparément.</li>
+        <li>Volume filtré (si débit connu) : débit à pleine vitesse × consigne (%) × durée, sommé sur la journée ; renouvellements = volume filtré / volume du bassin. Approximation (loi d'affinité) : le débit réel dépend des pertes de charge. Le débit n'est jamais déduit de la puissance en CV.</li>
         <li>Interpolation linéaire entre points documentés ; jamais d'extrapolation silencieuse hors domaine. Silen Plus : P(s) = Pmin + (Pmax − Pmin) × (s³ − 0,4³) / (1 − 0,4³), s = fréquence / 50 Hz.</li>
       </ul>
 
@@ -39,7 +41,8 @@ export function Details({ fixed, variable, tariff, fixedLabel, variableLabel }: 
         <>
           <h3>{variableLabel} : {variable.profileName}</h3>
           {variable.corrections.length > 0 && <p className="alert warn small">Corrections appliquées : {variable.corrections.join(' ; ')}</p>}
-          {variable.seasons.map((s) => {
+          {variable.seasons.map((s, si) => {
+            const fv = flow?.variable?.[si];
             const maxW = Math.max(...variable.seasons.flatMap((x) => x.slots.map((sl) => (Number.isFinite(sl.watts) ? sl.watts : 0))), 1);
             return (
               <div key={s.season.id} className="season-block">
@@ -70,6 +73,7 @@ export function Details({ fixed, variable, tariff, fixedLabel, variableLabel }: 
                     </tfoot>
                   </table>
                 </div>
+                {fv && <p className="small">Volume filtré estimé : Σ (débit {num(flow!.qFull)} m³/h × consigne % × durée) = {num(fv.m3PerDay, 1)} m³/jour{fv.turnovers != null && <>, soit {num(fv.turnovers, 2)} renouvellement(s) d'un bassin de {num(flow!.volume)} m³</>} (loi d'affinité, estimation théorique).</p>}
                 <DayChart s={s} maxW={maxW} />
               </div>
             );
