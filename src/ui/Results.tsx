@@ -1,12 +1,10 @@
-import type { Comparison, EnergyResult } from '../engine/engine';
-import { DATA_TYPE_LABEL } from '../engine/types';
-import { DISCLAIMER } from '../data/defaults';
+import type { Comparison } from '../engine/engine';
+import { DATA_TYPE_LABEL, ESTIMATE_TYPES } from '../engine/types';
 import { CostBars, CumulativeChart } from './Charts';
 import { cvTxt, eur, kwh, num, ok, pct, watts } from './format';
-import type { Side, SimInput, Simulation } from './simulation';
+import { Icon } from './Kit';
+import type { Settings, SimInput, Simulation } from './simulation';
 import { targetFlow } from './simulation';
-import type { Settings } from './simulation';
-import { Explainer } from './Explainer';
 
 export function headline(c: Comparison, estimate: boolean, kept: boolean): { tone: 'good' | 'bad' | 'neutral'; title: string; text: string } {
   const est = estimate ? ' (estimation)' : '';
@@ -44,144 +42,243 @@ export function headline(c: Comparison, estimate: boolean, kept: boolean): { ton
   }
 }
 
-function SideCard({ side, tone, kept, generic, custom }: { side: Side<EnergyResult>; tone: 'fixed' | 'variable'; kept?: boolean; generic?: boolean; custom?: boolean }) {
-  const r = side.result;
-  const p = side.pump;
+const isEstimate = (s: Simulation) => !!(s.variable.result?.isEstimate || s.fixed.result?.isEstimate);
+const fixedName = (s: Simulation) => (s.fixed.kept ? 'Pompe actuelle' : 'Vitesse fixe');
+
+function paybackTxt(c: Comparison) {
+  switch (c.status) {
+    case 'payback': return { value: `${num(c.paybackYears, 1)} an${(c.paybackYears ?? 0) >= 2 ? 's' : ''}`, label: 'remboursé en', tone: 'good' };
+    case 'advantage_from_start': return { value: 'Dès l’achat', label: 'rentable', tone: 'good' };
+    case 'equal': return { value: '—', label: 'retour sur investissement', tone: '' };
+    case 'purchase_advantage_erodes': return { value: `≈ ${num(c.erodeYears, 1)} an(s)`, label: 'avantage d’achat épuisé en', tone: 'bad' };
+    default: return { value: 'Non amorti', label: 'par l’électricité', tone: 'bad' };
+  }
+}
+
+/** Points de vigilance essentiels, sans doublon (le détail est dans les sections dépliables). */
+function essentials(s: Simulation, sim: SimInput): { tone: 'warn' | 'info'; text: string }[] {
+  const out: { tone: 'warn' | 'info'; text: string }[] = [];
+  const f = s.fixed, v = s.variable;
+  if (isEstimate(s)) out.push({ tone: 'warn', text: 'Résultat en partie estimé : certaines puissances sont des estimations ou des interpolations, à confirmer (wattmètre ou données fabricant).' });
+  if (v.generic) out.push({ tone: 'warn', text: 'Pompe variable générique hors catalogue : valeurs d’illustration, pas un modèle identifié.' });
+  const types = [f.p1W !== null && f.p1Type === 'max' ? `P1 de ${f.kept ? 'la pompe actuelle' : 'la pompe fixe'} = valeur maximale constructeur` : null, f.p1W !== null && ESTIMATE_TYPES.includes(f.p1Type) && !f.kept ? `P1 de la pompe fixe : ${DATA_TYPE_LABEL[f.p1Type]}` : null].filter(Boolean);
+  if (types.length) out.push({ tone: 'info', text: `${types.join(' · ')}.` });
+  if (s.customActive) out.push({ tone: 'info', text: 'Programme de filtration personnalisé pour la pompe variable ; la pompe fixe garde son programme standard.' });
+  if (v.result?.corrections.length) out.push({ tone: 'info', text: `Programme adapté au modèle : ${v.result.corrections[0]}` });
+  if (!sim.validated) out.push({ tone: 'info', text: 'Dimensionnement à valider par le vendeur pour ce bassin (débit, filtre, équipements, gel).' });
+  return out;
+}
+
+/** Panneau de résultat principal : grands chiffres, barres simples, essentiel. */
+export function ResultPanel({ s, tariff, extra }: { s: Simulation | null; tariff: number; extra?: React.ReactNode }) {
+  if (!s || (!s.fixed.result && !s.variable.result && s.missing.length === 0)) return null;
+  const f = s.fixed, v = s.variable, c = s.comparison;
+  const ready = !!(c && c.ok && f.result?.ok && v.result?.ok);
+  const errors = [f.error, v.error, ...(f.result?.errors ?? []), ...(v.result?.errors ?? [])].filter(Boolean) as string[];
+
+  if (!ready) {
+    const steps = [
+      { done: !!f.result, text: f.kept ? 'Saisir la puissance (P1) de la pompe actuelle' : 'Choisir la pompe à vitesse fixe' },
+      { done: !!v.result || !!v.error, text: 'Choisir la pompe à vitesse variable' },
+    ];
+    return (
+      <section className="result empty" aria-live="polite">
+        <div className="empty-ill"><Icon name="drop" size={40} /></div>
+        <h2>Votre comparaison s’affiche ici</h2>
+        <ol className="steps">
+          {steps.map((st) => <li key={st.text} className={st.done ? 'done' : ''}><span>{st.done ? <Icon name="check" size={16} /> : null}</span>{st.text}</li>)}
+        </ol>
+        {s.missing.length > 0 && (f.result || v.result) && (
+          <div className="alert warn small"><strong>À compléter :</strong> {s.missing.join(' · ')}</div>
+        )}
+        {errors.map((e) => <p key={e} className="alert bad small">{e}</p>)}
+      </section>
+    );
+  }
+
+  const cc = c!;
+  const h = headline(cc, isEstimate(s), f.kept);
+  const fr = f.result!, vr = v.result!;
+  const max = Math.max(fr.cost, vr.cost, 1);
+  const pb = paybackTxt(cc);
+  const net10 = cc.horizons.find((x) => x.years === 10) ?? cc.horizons[cc.horizons.length - 1];
+  const good = cc.S > 0;
   return (
-    <section className={`card side ${tone}`}>
-      <header>
-        <span className="tag">{tone === 'fixed' ? (kept ? 'Pompe en place' : 'Vitesse fixe') : 'Vitesse variable'}</span>
-        <h3>{side.label}</h3>
-        {p && !generic && <div className="muted small">réf. magasin {p.sku}</div>}
-        {generic && <div className="warn-text small">Mode générique hors catalogue : valeurs d’illustration</div>}
-        {custom && <span className="badge">programme personnalisé</span>}
-      </header>
-      <dl className="kv">
-        <dt>Prix d'achat TTC</dt>
-        <dd>{kept ? 'conservée (0 €)' : side.price === null ? <span className="warn-text">à saisir</span> : <>{eur(side.price)}{side.priceIsOverride && <span className="badge">prix simulation</span>}</>}</dd>
-        {!kept && side.install > 0 && (<><dt>Pose</dt><dd>{eur(side.install)}</dd></>)}
-        {p && (<><dt>Puissance nominale</dt><dd>{cvTxt(p.cv)}{p.phase ? ` · ${p.phase}` : ''}</dd></>)}
-        <dt>{tone === 'fixed' ? 'P1 retenue' : 'P1 de référence pleine vitesse'}</dt>
-        <dd>{watts(side.p1W)}{side.p1W !== null && <span className="muted small"> · {DATA_TYPE_LABEL[side.p1Type]}</span>}</dd>
-        {tone === 'variable' && r && (<><dt>Puissance absorbée moyenne</dt><dd>{watts(r.avgPowerW)} <span className="muted small">(kWh × 1000 / heures)</span></dd></>)}
-        {p && (p.flowM3h !== null || p.flowNote) && (
+    <section className={`result ${h.tone}`} aria-live="polite">
+      <div className="hero-num">
+        {good ? (
           <>
-            <dt>Débit documenté</dt>
-            <dd>{p.flowM3h !== null ? `${num(p.flowM3h)} m³/h` : ''} {p.headMCE !== null ? `à ${num(p.headMCE)} mCE` : <span className="muted small">{p.flowNote ?? ''} (H non précisée)</span>}</dd>
+            <div className="hn-label">Économie d’électricité</div>
+            <div className="hn-value">{(() => { const [i, d] = eur(cc.S).split(','); return <span>{i}{d && <span className="cents">,{d}</span>}</span>; })()}<small>/ an</small></div>
+            <div className="hn-sub">
+              {ok(cc.pct) && <span className="chip good">−{num(cc.pct, 0)} % de consommation</span>}
+              <span className="muted">{num(cc.savedKWh, 0)} kWh économisés par an{isEstimate(s) ? ' · estimation' : ''}</span>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="hn-label">Résultat</div>
+            <div className="hn-title">{h.title}</div>
           </>
         )}
-        <dt>Heures / an</dt>
-        <dd>{r ? num(r.hours, 0) + ' h' : '—'}</dd>
-        <dt>Avril – octobre</dt>
-        <dd>{r ? `${kwh(r.seasonKWh)} · ${eur(r.seasonCost)}` : '—'}</dd>
-        <dt>Hivernage (nov. – mars)</dt>
-        <dd>{r ? `${kwh(r.winterKWh)} · ${eur(r.winterCost)}` : '—'}</dd>
-        {r && r.extrasKWh > 0 && (<><dt>Ajouts personnalisés</dt><dd>{kwh(r.extrasKWh)}</dd></>)}
-      </dl>
-      <div className="big-row">
-        <div><div className="big">{r && r.ok ? kwh(r.kWh) : '—'}</div><div className="muted small">par an</div></div>
-        <div><div className="big">{r && r.ok ? eur(r.cost) : '—'}</div><div className="muted small">électricité / an</div></div>
       </div>
-      {side.error && <p className="alert bad">{side.error}</p>}
-      {r && r.errors.map((e) => <p key={e} className="alert bad">{e}</p>)}
-      {r && r.isEstimate && <p className="badge est">estimation</p>}
+
+      <div className="tiles">
+        <div className="tile">
+          <span>{cc.D >= 0 ? (f.kept ? 'Coût du remplacement' : 'Surcoût à l’achat') : 'Économie à l’achat'}</span>
+          <strong>{eur(Math.abs(cc.D))}</strong>
+        </div>
+        <div className={`tile ${pb.tone}`}>
+          <span>{pb.label}</span>
+          <strong>{pb.value}</strong>
+        </div>
+        <div className={`tile ${net10.net >= 0 ? 'good' : 'bad'}`}>
+          <span>{net10.net >= 0 ? 'Gain net sur 10 ans' : 'Surcoût net sur 10 ans'}</span>
+          <strong>{eur(Math.abs(net10.net))}</strong>
+        </div>
+      </div>
+
+      <div className="bars" role="img" aria-label={`Électricité par an : ${fixedName(s)} ${eur(fr.cost)}, vitesse variable ${eur(vr.cost)}`}>
+        {[{ n: fixedName(s), sub: f.label, r: fr, cls: 'fixed' }, { n: 'Vitesse variable', sub: v.label, r: vr, cls: 'var' }].map((b) => (
+          <div className="bar-row" key={b.cls}>
+            <div className="bar-name"><strong>{b.n}</strong><span>{b.sub}</span></div>
+            <div className="bar-track"><div className={`bar-fill ${b.cls}`} style={{ width: `${Math.max(3, (b.r.cost / max) * 100)}%` }} /></div>
+            <div className="bar-val"><strong>{eur(b.r.cost)}</strong><span>{kwh(b.r.kWh)}</span></div>
+          </div>
+        ))}
+        <div className="bar-cap">Coût d’électricité par an · {num(tariff, 4)} € TTC/kWh</div>
+      </div>
+
+      <p className="verdict">{h.text}</p>
+      {extra}
     </section>
   );
 }
 
-export function Results({ s, sim, setSim, settings }: { s: Simulation; sim: SimInput; setSim: (p: Partial<SimInput>) => void; settings: Settings }) {
-  const f = s.fixed, v = s.variable;
-  const c = s.comparison;
-  const estimate = !!(v.result?.isEstimate || f.result?.isEstimate);
-  const tf = targetFlow(sim);
+export function Essentials({ s, sim }: { s: Simulation; sim: SimInput }) {
+  const items = essentials(s, sim);
+  if (!items.length) return null;
   return (
-    <div className="results">
-      {s.missing.length > 0 && (
-        <div className="alert warn" role="status">
-          <strong>Données à compléter :</strong>
-          <ul>{s.missing.map((m) => <li key={m}>{m}</li>)}</ul>
+    <ul className="essentials">
+      {items.map((i) => <li key={i.text} className={i.tone}><Icon name={i.tone === 'warn' ? 'bulb' : 'check'} size={16} />{i.text}</li>)}
+    </ul>
+  );
+}
+
+export function Benefits() {
+  return (
+    <ul className="benefits">
+      <li><Icon name="volume" size={18} /><span><strong>Plus silencieuse</strong> à bas régime</span></li>
+      <li><Icon name="drop" size={18} /><span><strong>Filtration plus fine</strong> si bien dimensionnée</span></li>
+      <li><Icon name="sliders" size={18} /><span><strong>Débit adaptable</strong> selon la saison</span></li>
+      <li><Icon name="leaf" size={18} /><span><strong>Économies</strong> si programme et bassin adaptés</span></li>
+    </ul>
+  );
+}
+
+/** Tableau unique côte à côte (remplace les deux fiches détaillées). */
+export function ComparisonTable({ s }: { s: Simulation }) {
+  const f = s.fixed, v = s.variable;
+  const fr = f.result, vr = v.result;
+  const priceCell = (side: typeof f | typeof v, kept = false) =>
+    kept ? 'conservée (0 €)' : side.price === null ? <span className="warn-text">à saisir</span> : <>{eur(side.price)}{side.priceIsOverride && <span className="badge">prix simulation</span>}</>;
+  const flowCell = (p: typeof f.pump) =>
+    !p || (p.flowM3h === null && !p.flowNote) ? '—' : <>{p.flowM3h !== null ? `${num(p.flowM3h)} m³/h` : ''} {p.headMCE !== null ? `à ${num(p.headMCE)} mCE` : <span className="muted small">{p.flowNote ?? ''} (H non précisée)</span>}</>;
+  const p1Cell = (w: number | null, t: typeof f.p1Type) => <>{watts(w)}{w !== null && <span className={`dtype ${ESTIMATE_TYPES.includes(t) ? 'est' : ''}`}>{DATA_TYPE_LABEL[t]}</span>}</>;
+  const rows: [string, React.ReactNode, React.ReactNode][] = [
+    ['Modèle', <>{f.label}{f.pump && <span className="muted small"> · réf. {f.pump.sku}</span>}</>, <>{v.label}{v.pump && !v.generic && <span className="muted small"> · réf. {v.pump.sku}</span>}{v.generic && <span className="badge">générique</span>}</>],
+    ['Prix d’achat TTC', priceCell(f, f.kept), priceCell(v)],
+    ...((f.install > 0 || v.install > 0) ? [['Pose', f.kept ? '—' : eur(f.install), eur(v.install)] as [string, React.ReactNode, React.ReactNode]] : []),
+    ['Puissance nominale', f.pump ? `${cvTxt(f.pump.cv)}${f.pump.phase ? ` · ${f.pump.phase}` : ''}` : '—', v.pump ? `${cvTxt(v.pump.cv)}${v.pump.phase ? ` · ${v.pump.phase}` : ''}` : '—'],
+    [f.kept ? 'Puissance absorbée (P1)' : 'P1 retenue', p1Cell(f.p1W, f.p1Type), <>{p1Cell(v.p1W, v.p1Type)} <span className="muted small">pleine vitesse</span></>],
+    ['Puissance moyenne absorbée', fr ? <span className="muted small">= P1 (marche / arrêt)</span> : '—', vr ? watts(vr.avgPowerW) : '—'],
+    ['Débit documenté', flowCell(f.pump), flowCell(v.pump)],
+    ['Heures de filtration / an', fr ? `${num(fr.hours, 0)} h` : '—', vr ? `${num(vr.hours, 0)} h` : '—'],
+    ['Avril – octobre', fr ? `${kwh(fr.seasonKWh)} · ${eur(fr.seasonCost)}` : '—', vr ? `${kwh(vr.seasonKWh)} · ${eur(vr.seasonCost)}` : '—'],
+    ['Hivernage (nov. – mars)', fr ? `${kwh(fr.winterKWh)} · ${eur(fr.winterCost)}` : '—', vr ? `${kwh(vr.winterKWh)} · ${eur(vr.winterCost)}` : '—'],
+    ...((fr?.extrasKWh || vr?.extrasKWh) ? [['Ajouts personnalisés', kwh(fr?.extrasKWh ?? 0), kwh(vr?.extrasKWh ?? 0)] as [string, React.ReactNode, React.ReactNode]] : []),
+  ];
+  return (
+    <div className="cmp">
+      <div className="scroll">
+        <table className="tbl cmp-tbl">
+          <thead><tr><th /><th className="h-fixed">{fixedName(s)}</th><th className="h-var">Vitesse variable</th></tr></thead>
+          <tbody>{rows.map(([k, a, b]) => <tr key={k}><th scope="row">{k}</th><td>{a}</td><td>{b}</td></tr>)}</tbody>
+          <tfoot>
+            <tr><th scope="row">Consommation / an</th><td>{fr?.ok ? kwh(fr.kWh) : '—'}</td><td>{vr?.ok ? kwh(vr.kWh) : '—'}</td></tr>
+            <tr><th scope="row">Électricité / an</th><td>{fr?.ok ? eur(fr.cost) : '—'}</td><td>{vr?.ok ? eur(vr.cost) : '—'}</td></tr>
+          </tfoot>
+        </table>
+      </div>
+      {fr?.ok && vr?.ok && (
+        <div className="cmp-chart">
+          <CostBars
+            fixed={{ label: fixedName(s), season: fr.seasonCost, winter: fr.winterCost }}
+            variable={{ label: 'Vitesse variable', season: vr.seasonCost, winter: vr.winterCost }}
+          />
+          {(fr.extrasKWh > 0 || vr.extrasKWh > 0) && <p className="muted small">Les ajouts personnalisés ne figurent pas dans l’histogramme saisonnier ; ils sont inclus dans les totaux annuels.</p>}
         </div>
       )}
+      {s.comparison?.ok && <p className="small muted">Économie d’énergie : {ok(s.comparison.savedKWh) ? `${num(s.comparison.savedKWh, 0)} kWh/an` : '—'} ({pct(s.comparison.pct)}) · coût initial A = {eur(s.comparison.A)}, B = {eur(s.comparison.B)}, {s.comparison.D >= 0 ? 'surcoût D = B − A' : 'avantage à l’achat'} = {eur(Math.abs(s.comparison.D))}.</p>}
+    </div>
+  );
+}
 
-      {c && c.ok && (() => {
-        const h = headline(c, estimate, f.kept);
-        return (
-          <section className={`hero ${h.tone}`} aria-live="polite">
-            <h2>{h.title}</h2>
-            <p>{h.text}</p>
-            <div className="hero-stats">
-              <div><span className="lbl">Économie d'énergie</span><strong>{ok(c.savedKWh) ? `${num(c.savedKWh, 0)} kWh/an` : '—'}</strong><span className="lbl">{pct(c.pct)}</span></div>
-              <div><span className="lbl">Coût initial {f.kept ? 'conservation' : 'fixe'} (A)</span><strong>{eur(c.A)}</strong></div>
-              <div><span className="lbl">Coût initial variable (B)</span><strong>{eur(c.B)}</strong></div>
-              <div><span className="lbl">{c.D >= 0 ? 'Surcoût réel D = B − A' : 'Avantage à l’achat'}</span><strong>{eur(Math.abs(c.D))}</strong></div>
-            </div>
-          </section>
-        );
-      })()}
-      {c && !c.ok && v.result && f.result && <div className="alert warn">Comparaison non calculable : {[...(f.result.errors ?? []), ...(v.result.errors ?? [])].join(' ') || 'prix manquant.'}</div>}
-
-      <div className="sides">
-        <SideCard side={f} tone="fixed" kept={f.kept} />
-        <SideCard side={v} tone="variable" generic={v.generic} custom={s.customActive} />
+export function RoiSection({ s }: { s: Simulation }) {
+  const c = s.comparison;
+  if (!c || !c.ok) return <p className="muted">Retour sur investissement non calculable tant que les deux pompes et leurs prix ne sont pas renseignés.</p>;
+  const kept = s.fixed.kept;
+  return (
+    <div className="roi">
+      <div>
+        <table className="tbl roi-tbl">
+          <thead><tr><th>Horizon</th><th>Économies d’électricité</th><th>{kept ? 'Gain net (– coût du remplacement)' : 'Gain net (– surcoût)'}</th></tr></thead>
+          <tbody>
+            {c.horizons.map((h) => (
+              <tr key={h.years}>
+                <td>{h.years} an{h.years > 1 ? 's' : ''}</td>
+                <td className={h.gross >= 0 ? 'good-text' : 'bad-text'}>{eur(h.gross)}</td>
+                <td className={h.net >= 0 ? 'good-text' : 'bad-text'}>{h.net >= 0 ? eur(h.net) : `surcoût net ${eur(-h.net)}`}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="small muted">
+          {c.status === 'payback' && <>Amortissement simple D / S = {eur(c.D)} / {eur(c.S)} = <strong>{num(c.paybackYears, 2)} ans</strong>. </>}
+          {c.status === 'no_payback' && <>Pas d'amortissement par l'électricité dans ce scénario. </>}
+          {c.status === 'purchase_advantage_erodes' && <>Avantage d'achat érodé après ≈ {num(c.erodeYears, 1)} an(s) (ce n'est pas un amortissement). </>}
+          Calcul à tarif constant, sans actualisation, sans supposer une durée de vie garantie.
+        </p>
       </div>
-
-      <div className="charts-row">
-      {f.result?.ok && v.result?.ok && (
-        <section className="card">
-          <h3>Coût d'électricité annuel</h3>
-          <CostBars
-            fixed={{ label: f.kept ? 'Pompe en place' : 'Vitesse fixe', season: f.result.seasonCost, winter: f.result.winterCost }}
-            variable={{ label: 'Vitesse variable', season: v.result.seasonCost, winter: v.result.winterCost }}
-          />
-          {(f.result.extrasKWh > 0 || v.result.extrasKWh > 0) && <p className="muted small">Les ajouts personnalisés ne figurent pas dans l’histogramme saisonnier ; ils sont inclus dans les totaux annuels.</p>}
-        </section>
-      )}
-
-      {c && c.ok && (
-        <section className="card">
-          <h3>Retour sur investissement</h3>
-          <table className="tbl">
-            <thead><tr><th>Horizon</th><th>Économies électriques brutes</th><th>{f.kept ? 'Gain net (– coût du remplacement)' : 'Gain net (– surcoût)'}</th></tr></thead>
-            <tbody>
-              {c.horizons.map((h) => (
-                <tr key={h.years}>
-                  <td>{h.years} an{h.years > 1 ? 's' : ''}</td>
-                  <td className={h.gross >= 0 ? 'good-text' : 'bad-text'}>{eur(h.gross)}</td>
-                  <td className={h.net >= 0 ? 'good-text' : 'bad-text'}>{h.net >= 0 ? eur(h.net) : `surcoût net ${eur(-h.net)}`}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="small muted">
-            {c.status === 'payback' && <>Amortissement simple D / S = {eur(c.D)} / {eur(c.S)} = <strong>{num(c.paybackYears, 2)} ans</strong>. </>}
-            {c.status === 'no_payback' && <>Pas d'amortissement par l'électricité dans ce scénario. </>}
-            {c.status === 'purchase_advantage_erodes' && <>Avantage d'achat érodé après ≈ {num(c.erodeYears, 1)} an(s) (ce n'est pas un amortissement). </>}
-            Calcul à tarif constant, sans actualisation, sans supposer une durée de vie garantie.
-          </p>
-          <h4>Coût cumulé (achat + électricité)</h4>
-          <CumulativeChart c={c} labels={[f.kept ? 'Pompe en place (A = 0 €)' : 'Vitesse fixe', 'Vitesse variable']} />
-          {!c.intersection && <p className="small muted">Les courbes ne se croisent pas entre l'année 0 et l'année 10.</p>}
-        </section>
-      )}
+      <div>
+        <h4>Coût cumulé (achat + électricité)</h4>
+        <CumulativeChart c={c} labels={[kept ? 'Pompe actuelle (A = 0 €)' : 'Vitesse fixe', 'Vitesse variable']} />
+        {!c.intersection && <p className="small muted">Les courbes ne se croisent pas entre l'année 0 et l'année 10.</p>}
       </div>
+    </div>
+  );
+}
 
-      <div className="notes-row">
-      {v.result && (s.customActive || v.result.corrections.length > 0 || v.result.warnings.length > 0 || (f.result?.warnings.length ?? 0) > 0) && (
-        <section className="card notes">
-          <h3>Profil retenu et points de vigilance</h3>
-          {s.customActive && <p className="alert warn small no-print">Programme de filtration personnalisé pour ce bassin : la pompe à vitesse fixe conserve son programme standard. Pour une comparaison sur la base standard commune, cliquer sur « Revenir au programme standard ».</p>}
-          <p><strong>Profil effectivement retenu pour la variable :</strong> {v.result.profileName}{v.result.avgSetpoint !== null && <> · consigne moyenne annuelle {num(v.result.avgSetpoint, 2)} % {v.result.profileKind === 'pct_freq' ? 'de fréquence' : 'de vitesse'}</>}</p>
-          <ul>
-            {v.result.corrections.map((x) => <li key={x}>Correction de programme : {x}</li>)}
-            {v.result.warnings.map((x) => <li key={x}>{x}</li>)}
-            {f.result?.warnings.map((x) => <li key={'f' + x}>Pompe fixe : {x}</li>)}
-            <li>Démarrages, cycles skimming, contre-lavages, antigel renforcé et extras non inclus par défaut (ajouts possibles dans Paramètres).</li>
-          </ul>
-        </section>
-      )}
-
-      <section className="card">
-        <h3>Hydraulique et dimensionnement</h3>
+/** Hydraulique, dimensionnement et points de vigilance du profil retenu. */
+export function Vigilance({ s, sim, setSim }: { s: Simulation; sim: SimInput; setSim: (p: Partial<SimInput>) => void; settings?: Settings }) {
+  const v = s.variable, f = s.fixed;
+  const tf = targetFlow(sim);
+  return (
+    <div className="vigil">
+      <div>
+        <h4>Profil retenu pour la pompe variable</h4>
+        {v.result ? (
+          <p>{v.result.profileName}{v.result.avgSetpoint !== null && <> · consigne moyenne annuelle {num(v.result.avgSetpoint, 2)} % {v.result.profileKind === 'pct_freq' ? 'de fréquence' : 'de vitesse'}</>}</p>
+        ) : <p className="muted">—</p>}
+        <ul className="small">
+          {v.result?.corrections.map((x) => <li key={x}>Correction de programme : {x}</li>)}
+          {v.result?.warnings.map((x) => <li key={x}>{x}</li>)}
+          {f.result?.warnings.map((x) => <li key={'f' + x}>Pompe fixe : {x}</li>)}
+          <li>Démarrages, cycles skimming, contre-lavages, antigel renforcé et extras non inclus par défaut (ajouts possibles dans Paramètres).</li>
+        </ul>
+      </div>
+      <div>
+        <h4>Hydraulique et dimensionnement</h4>
         <ul className="small">{s.hydraulic.map((h) => <li key={h}>{h}</li>)}</ul>
         <div className="row wrap no-print">
           <label className="field">Volume du bassin (m³, facultatif)
@@ -190,26 +287,13 @@ export function Results({ s, sim, setSim, settings }: { s: Simulation; sim: SimI
           <label className="field">Renouvellement visé (h, facultatif)
             <input inputMode="decimal" value={sim.turnoverH} onChange={(e) => setSim({ turnoverH: e.target.value })} />
           </label>
-          {tf !== null && <p className="field">Débit cible théorique : <strong>{num(tf, 1)} m³/h</strong><br /><span className="muted small">À comparer par le vendeur au débit réel à la hauteur du réseau, pas à un débit catalogue sans H.</span></p>}
         </div>
+        {tf !== null && <p className="small">Débit cible théorique : <strong>{num(tf, 1)} m³/h</strong> (bassin {sim.volume} m³, renouvellement en {sim.turnoverH} h). <span className="muted">À comparer au débit réel à la hauteur du réseau, pas à un débit catalogue sans H.</span></p>}
         <label className="check no-print">
           <input type="checkbox" checked={sim.validated} onChange={(e) => setSim({ validated: e.target.checked })} /> Dimensionnement et programme validés par le vendeur pour ce bassin
         </label>
-        {sim.turnoverH && targetFlow(sim) !== null && <p className="small print-only">Débit cible théorique : {num(targetFlow(sim), 1)} m³/h (bassin {sim.volume} m³, renouvellement en {sim.turnoverH} h).</p>}
-        {sim.validated ? <p className="small print-only">Dimensionnement et programme validés par le vendeur.</p> : <p className="small warn-text">Dimensionnement non encore validé : résultat indicatif.</p>}
-      </section>
+        {sim.validated && <p className="small print-only">Dimensionnement et programme validés par le vendeur.</p>}
       </div>
-
-      <section className="benefits">
-        <div className="benefit"><strong>Moins de bruit</strong><span>à bas régime</span></div>
-        <div className="benefit"><strong>Filtration souvent plus fine</strong><span>si l'installation est dimensionnée</span></div>
-        <div className="benefit"><strong>Débit adaptable</strong><span>selon la saison et les besoins</span></div>
-        <div className="benefit"><strong>Économies</strong><span>si le programme et le bassin sont adaptés</span></div>
-      </section>
-
-      <p className="disclaimer">{DISCLAIMER}</p>
-
-      <Explainer s={s} settings={settings} />
     </div>
   );
 }

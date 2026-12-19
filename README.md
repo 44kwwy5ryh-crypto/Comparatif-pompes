@@ -25,9 +25,17 @@ Le workflow `.github/workflows/deploy.yml` lance les tests, construit l'applicat
 - La PWA (installation sur tablette, hors ligne) exige HTTPS (ou `localhost`).
 - `dist-single/index.html` fonctionne en ouvrant simplement le fichier, mais sans mode hors ligne PWA.
 
+## Interface
+
+- Un seul écran pour le parcours rapide : choix de la situation (piscine neuve / remplacement, ou piscine existante), sélection des pompes à gauche, résultat à droite (économie par an, surcoût, retour sur investissement, gain sur 10 ans, coût d'électricité comparé, points essentiels).
+- Prix, pose et P1 personnalisée : lien « Prix, pose » sur la carte de la pompe choisie.
+- Sections dépliables sous le résultat : retour sur investissement, comparatif détaillé, personnalisation de la filtration, hydraulique et vigilance, « Comprendre le calcul de vos économies » (ouverte par défaut), détail technique.
+- Icône d'engrenage : Paramètres, Catalogue, Méthodologie et sources.
+- PDF : page 1 synthèse, page 2 explication client, détail technique en option ensuite.
+
 ## Personnaliser la filtration (facultatif)
 
-Sous les formulaires, l'espace repliable « Personnaliser la filtration » permet, pour la simulation en cours et la pompe variable sélectionnée :
+La section dépliable « Personnaliser la filtration » permet, pour la simulation en cours et la pompe variable sélectionnée :
 - de saisir le volume du bassin et, si besoin, le débit à pleine vitesse (donnée complémentaire, quand le catalogue ne le documente pas) ;
 - de modifier les plages et les consignes de chaque période (curseur ou saisie, ±5 / ±10 points, ajout et suppression de plages sans trou ni chevauchement) ;
 - de voir en temps réel vitesse moyenne, puissance moyenne, volume filtré, renouvellements, kWh, coût, économies et retour sur investissement ;

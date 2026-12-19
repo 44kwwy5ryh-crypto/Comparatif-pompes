@@ -14,13 +14,14 @@ import { effectiveProfile } from './simulation';
 
 const SEASON_COLOR: Record<SeasonId, string> = { high: '#e8833a', mid: '#2fa84f', winter: '#3b82c4' };
 
-export function FiltrationCustomizer({ s, sim, setSim, settings }: { s: Simulation; sim: SimInput; setSim: (p: Partial<SimInput>) => void; settings: Settings }) {
-  const [open, setOpen] = useState(false);
+export function FiltrationCustomizer({ s, sim, setSim, settings, embedded }: { s: Simulation; sim: SimInput; setSim: (p: Partial<SimInput>) => void; settings: Settings; embedded?: boolean }) {
+  const [openState, setOpen] = useState(false);
+  const open = embedded || openState;
   const [optNotes, setOptNotes] = useState<string[]>([]);
   const pump = s.variable.pump;
   const vRes = s.variable.result;
   const model = pump?.variableModel;
-  if (!pump || !model || !vRes) return null;
+  if (!pump || !model || !vRes) return embedded ? <p className="muted">Choisir une pompe à vitesse variable du catalogue (ou générique) pour personnaliser son programme.</p> : null;
 
   const limits = setpointLimits(model, settings.allowBoost);
   const isLevels = model.kind === 'levels';
@@ -59,12 +60,12 @@ export function FiltrationCustomizer({ s, sim, setSim, settings }: { s: Simulati
   const maxW = Math.max(1, ...vRes.seasons.flatMap((x) => x.slots.map((sl) => (Number.isFinite(sl.watts) ? sl.watts : 0))));
 
   return (
-    <section className="card custom no-print">
-      <button className="custom-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <section className={embedded ? 'custom embedded no-print' : 'card custom no-print'}>
+      {!embedded && <button className="custom-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
         <span className="custom-title">⚙️ Personnaliser la filtration <span className="muted small">(facultatif)</span></span>
         <span className={`pill ${active ? 'on' : ''}`}>{active ? 'Programme personnalisé' : 'Programme standard'}</span>
         <span aria-hidden="true" className="chev">{open ? '▲' : '▼'}</span>
-      </button>
+      </button>}
       {!open && active && <p className="small warn-text">Un programme personnalisé est appliqué à {s.variable.label}. Les résultats ci-dessous en tiennent compte.</p>}
 
       {open && (

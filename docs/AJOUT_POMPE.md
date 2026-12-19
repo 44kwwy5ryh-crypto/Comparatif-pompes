@@ -2,7 +2,7 @@
 
 ## Depuis l'application (recommandé en magasin)
 
-1. **Catalogue** → **+ Pompe fixe** ou **+ Pompe variable** (ou **Dupliquer** une fiche proche).
+1. Icône d'engrenage → **Catalogue** → **+ Pompe fixe** ou **+ Pompe variable** (ou **Dupliquer** une fiche proche).
 2. Renseigner la **référence magasin** (clé unique, texte), la marque, le modèle, les CV (P2), la phase, le prix TTC et sa date.
 3. **P1** : laisser vide si inconnue (type « manquante »). Ne jamais saisir 0. Choisir le type de donnée : plaque, mesure wattmètre, P1 max constructeur, etc.
 4. **Débit Q** seulement avec la **hauteur H** (mCE) si elle est documentée ; sinon noter « max annoncé » dans la note débit.
