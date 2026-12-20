@@ -42,6 +42,7 @@ export function headline(c: Comparison, estimate: boolean, kept: boolean): { ton
   }
 }
 
+const buyTxt = (price: number | null, install: number) => (price === null ? 'à saisir' : install > 0 ? `${eur(price)} + pose ${eur(install)}` : eur(price));
 const isEstimate = (s: Simulation) => !!(s.variable.result?.isEstimate || s.fixed.result?.isEstimate);
 const fixedName = (s: Simulation) => (s.fixed.kept ? 'Pompe actuelle' : 'Vitesse fixe');
 
@@ -146,7 +147,13 @@ export function ResultPanel({ s, tariff, extra }: { s: Simulation | null; tariff
             <div className="bar-val"><strong>{eur(b.r.cost)}</strong><span>{kwh(b.r.kWh)}</span></div>
           </div>
         ))}
-        <div className="bar-cap">Coût d’électricité par an · {num(tariff, 4)} € TTC/kWh</div>
+        <div className="bar-cap">Coût d’électricité par an (barres) · {num(tariff, 4)} € TTC/kWh</div>
+      </div>
+
+      <div className="prices" aria-label="Prix d'achat des deux pompes">
+        <span className="prices-lbl">Prix d’achat TTC</span>
+        <span><em>{fixedName(s)}</em> <strong>{f.kept ? 'conservée · 0 €' : buyTxt(f.price, f.install)}</strong></span>
+        <span><em>Vitesse variable</em> <strong>{buyTxt(v.price, v.install)}</strong></span>
       </div>
 
       <p className="verdict">{h.text}</p>
@@ -252,6 +259,7 @@ export function RoiSection({ s }: { s: Simulation }) {
       </div>
       <div>
         <h4>Coût cumulé (achat + électricité)</h4>
+        <p className="small roi-start">Année 0 = prix d’achat{s.fixed.install > 0 || s.variable.install > 0 ? ' (pose comprise)' : ''} : <strong>{kept ? 'pompe actuelle 0 €' : `vitesse fixe ${eur(c.A)}`}</strong> · <strong>vitesse variable {eur(c.B)}</strong>. Chaque année, on ajoute le coût d’électricité : {eur(s.fixed.result?.cost)} et {eur(s.variable.result?.cost)}.</p>
         <CumulativeChart c={c} labels={[kept ? 'Pompe actuelle (A = 0 €)' : 'Vitesse fixe', 'Vitesse variable']} />
         {!c.intersection && <p className="small muted">Les courbes ne se croisent pas entre l'année 0 et l'année 10.</p>}
       </div>
