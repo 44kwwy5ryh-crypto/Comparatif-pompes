@@ -195,6 +195,34 @@ input.invalid { border-color: var(--red); }
 .prices-lbl { font-weight: 700; color: var(--blue-d); }
 .prices em { font-style: normal; color: var(--muted); }
 .roi-start { margin: 0 0 4px; }
+.turn { margin-top: 14px; padding: 8px 12px; border: 1px solid #d6ecf8; background: linear-gradient(180deg, #f3fbff, #fff); border-radius: 12px; }
+.turn-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.turn-title { font-weight: 700; color: var(--blue-d); font-size: 0.9rem; display: inline-flex; align-items: center; gap: 6px; }
+.turn-title .icon { color: var(--brand); }
+.turn-vol { display: inline-flex; align-items: center; gap: 6px; font-size: 0.85rem; color: var(--muted); }
+.turn-vol input, .turn-tbl input { width: 7ch; min-height: 34px; padding: 0.2rem 0.5rem; text-align: right; }
+.turn p { margin: 4px 0 0; }
+.turn-tbl { width: 100%; border-collapse: collapse; margin-top: 4px; font-size: 0.86rem; }
+.turn-tbl th, .turn-tbl td { padding: 3px 6px; text-align: right; }
+.turn-tbl th:first-child { text-align: left; font-weight: 600; }
+.turn-tbl thead th { font-weight: 600; color: var(--ink); font-size: 0.82rem; line-height: 1.15; }
+.turn-tbl thead th span { display: none; }
+.turn-tbl thead th:first-child { font-weight: 400; color: var(--muted); }
+.turn-tbl tbody tr + tr { border-top: 1px solid #e3eef6; }
+.turn-tbl td { white-space: nowrap; }
+.turn-tbl td strong { font-size: 1rem; color: var(--blue-d); }
+.turn-tbl td span { font-size: 0.74rem; color: var(--muted); }
+.turn-tbl td.small { text-align: left; }
+.turn-note { font-size: 0.74rem; color: var(--muted); }
+.turn-tbl td.q-ok strong { color: var(--green-d); }
+.turn-tbl td.q-low strong { color: var(--amber); }
+.turn-legend { font-size: 0.74rem; color: var(--muted); }
+.q-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin: 0 3px 0 6px; vertical-align: 0; }
+.q-dot:first-child { margin-left: 0; }
+.q-dot.ok { background: var(--green); }
+.q-dot.low { background: #e0a92e; }
+.benefits-row { margin-top: 18px; }
+.benefits-row .benefits { margin: 0; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .verdict { margin: 10px 0 0; background: #f6f9fc; border-radius: 12px; padding: 8px 14px; font-size: 0.9rem; }
 .result.empty { text-align: center; padding: 36px 28px; border-top-color: var(--cyan); }
 .empty-ill { width: 76px; height: 76px; border-radius: 50%; margin: 0 auto 8px; display: grid; place-items: center; background: var(--cyan-l); color: var(--brand); }
@@ -296,6 +324,10 @@ input.invalid { border-color: var(--red); }
 }
 @media (max-width: 640px) {
   .app { padding: 0 10px 30px; }
+  .turn-tbl td span { display: none; }
+  .turn-tbl td strong { font-size: 0.92rem; }
+  .turn-tbl th, .turn-tbl td { padding: 3px 3px; }
+  .turn-tbl thead th span { display: none; }
   .topbar { position: static; }
   .logo-img { height: 34px; }
   .brand { gap: 10px; }
@@ -354,6 +386,16 @@ input.invalid { border-color: var(--red); }
   .bar-val strong { font-size: 11px; }
   .verdict { margin-top: 6px; padding: 4px 10px; }
   .prices { margin-top: 5px; padding: 3px 10px; font-size: 9.5px; }
+  .turn { margin-top: 5px; padding: 3px 10px; }
+  .turn-tbl { font-size: 9px; margin-top: 1px; }
+  .turn-tbl th, .turn-tbl td { padding: 0 6px; }
+  .turn-tbl td strong { font-size: 10.5px; display: inline; margin-right: 4px; }
+  .turn-tbl thead th span { display: inline; margin-left: 4px; font-size: 8px; color: var(--muted); font-weight: 400; }
+  .turn-title { font-size: 10px; }
+  .turn-note, .turn-legend { font-size: 7.5px; margin: 0; display: inline; }
+  .turn-legend::after { content: " · "; }
+  .vigil { font-size: 8px; }
+  .vigil ul li { line-height: 1.25; }
   .essentials { margin-top: 6px; gap: 3px; display: grid; grid-template-columns: 1fr 1fr; }
   .essentials li { padding: 3px 8px; font-size: 8.5px; border-radius: 8px; }
   .benefits { margin-top: 5px; }
@@ -380,9 +422,10 @@ input.invalid { border-color: var(--red); }
   .cmp > p { margin: 2px 0; }
   #acc-explain .explainer { break-before: auto; }
   #acc-explain .acc-body { padding: 0; zoom: 0.95; }
-  .summary { zoom: 0.9; }
+  .summary { zoom: 0.84; }
   .bar-cap { display: none; }
   .vigil ul li { margin: 0; }
+  .vigil li.dup-print { display: none; }
   .benefits li .icon { display: none; }
   .verdict { font-size: 9px; }
   .chart svg { max-width: 100%; max-height: 105px; width: auto; }

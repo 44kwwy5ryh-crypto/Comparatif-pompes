@@ -39,6 +39,8 @@ export interface SimInput {
   custom: CustomFiltration | null;
   /** Débit à pleine vitesse saisi (donnée complémentaire) ; '' = débit catalogue. */
   flowFull: string;
+  /** Débit de la pompe actuelle (mode piscine existante), facultatif ; '' = inconnu. */
+  exFlow: string;
   targets: Targets;
 }
 
@@ -71,6 +73,7 @@ export const EMPTY_SIM: SimInput = {
   printDetail: false,
   custom: null,
   flowFull: '',
+  exFlow: '',
   targets: DEFAULT_TURNOVER_TARGETS,
 };
 
@@ -196,7 +199,8 @@ export function runSimulation(mode: Mode, sim: SimInput, settings: Settings, cat
   const userQ = parseFr(sim.flowFull);
   const qFromUser = userQ !== null && userQ > 0;
   const qFull = qFromUser ? userQ : vPump?.flowM3h ?? null;
-  const qFixed = mode === 'new' ? fixed.pump?.flowM3h ?? null : null;
+  const exQ = parseFr(sim.exFlow);
+  const qFixed = mode === 'new' ? fixed.pump?.flowM3h ?? null : exQ !== null && exQ > 0 ? exQ : null;
   let reason: string | null = null;
   let vFlow: SeasonFlow[] | null = null;
   if (vPump?.variableModel && vRes) {

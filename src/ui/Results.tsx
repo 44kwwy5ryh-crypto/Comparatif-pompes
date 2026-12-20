@@ -1,8 +1,10 @@
 import type { Comparison } from '../engine/engine';
+import { SEASONS } from '../engine/engine';
 import { DATA_TYPE_LABEL, ESTIMATE_TYPES } from '../engine/types';
 import { CostBars, CumulativeChart } from './Charts';
 import { cvTxt, eur, kwh, num, ok, pct, watts } from './format';
 import { Icon } from './Kit';
+import { Fragment } from 'react';
 import type { Settings, SimInput, Simulation } from './simulation';
 import { targetFlow } from './simulation';
 
@@ -279,9 +281,9 @@ export function Vigilance({ s, sim, setSim }: { s: Simulation; sim: SimInput; se
           <p>{v.result.profileName}{v.result.avgSetpoint !== null && <> · consigne moyenne annuelle {num(v.result.avgSetpoint, 2)} % {v.result.profileKind === 'pct_freq' ? 'de fréquence' : 'de vitesse'}</>}</p>
         ) : <p className="muted">—</p>}
         <ul className="small">
-          {v.result?.corrections.map((x) => <li key={x}>Correction de programme : {x}</li>)}
-          {v.result?.warnings.map((x) => <li key={x}>{x}</li>)}
-          {f.result?.warnings.map((x) => <li key={'f' + x}>Pompe fixe : {x}</li>)}
+          {v.result?.corrections.map((x) => <li key={x} className="dup-print">Correction de programme : {x}</li>)}
+          {v.result?.warnings.map((x) => <li key={x} className="dup-print">{x}</li>)}
+          {f.result?.warnings.map((x) => <li key={'f' + x} className="dup-print">Pompe fixe : {x}</li>)}
           <li>Démarrages, cycles skimming, contre-lavages, antigel renforcé et extras non inclus par défaut (ajouts possibles dans Paramètres).</li>
         </ul>
       </div>
@@ -302,6 +304,47 @@ export function Vigilance({ s, sim, setSim }: { s: Simulation; sim: SimInput; se
         </label>
         {sim.validated && <p className="small print-only">Dimensionnement et programme validés par le vendeur.</p>}
       </div>
+    </div>
+  );
+}
+
+/** Nombre de fois où l'eau du bassin est filtrée par jour, pour chaque pompe et chaque période (estimation théorique). */
+export function TurnoverBlock({ s, sim, setSim }: { s: Simulation; sim: SimInput; setSim: (p: Partial<SimInput>) => void }) {
+  const fl = s.flow;
+  const has = fl.volume !== null;
+  const cell = (rows: typeof fl.fixed, id: string) => {
+    const r = rows?.find((x) => x.season === id);
+    if (!r || !ok(r.m3PerDay) || r.turnovers == null) return <td className="muted">—</td>;
+    const target = sim.targets[id as keyof typeof sim.targets];
+    const good = r.turnovers >= target;
+    return <td className={good ? 'q-ok' : 'q-low'} title={`objectif indicatif : ${num(target, 1)} fois / jour`}><strong>{num(r.turnovers, 1)} fois</strong> <span>{num(r.m3PerDay, 0)} m³</span></td>;
+  };
+  const fixedMissing = has && !fl.fixed;
+  const varMissing = has && !fl.variable;
+  return (
+    <div className={`turn ${has ? '' : 'no-print'}`}>
+      <div className="turn-head">
+        <span className="turn-title"><Icon name="drop" size={16} /> Qualité de filtration</span>
+        <label className="turn-vol no-print">Volume du bassin (cubage)
+          <input inputMode="decimal" value={sim.volume} onChange={(e) => setSim({ volume: e.target.value })} placeholder="ex. 50" aria-label="Volume du bassin en m³" /> m³
+        </label>
+        {has && <span className="print-only small">Bassin de {num(fl.volume)} m³</span>}
+      </div>
+      {!has ? (
+        <p className="small muted">{s.fixed.result || s.variable.result ? 'Indiquez le volume (cubage) du bassin pour voir combien de fois l’eau est filtrée chaque jour avec chaque pompe : un indicateur de la qualité de filtration.' : 'Facultatif : le cubage permet de voir combien de fois l’eau est filtrée chaque jour (qualité de filtration).'}</p>
+      ) : (
+        <>
+          <table className="turn-tbl">
+            <thead><tr><th>par jour</th>{SEASONS.map((x) => <th key={x.id} title={x.months}>{x.id === 'winter' ? 'Hivernage' : x.label}<span>{x.months}</span></th>)}</tr></thead>
+            <tbody>
+              <tr><th scope="row">{fixedName(s)}</th>{fixedMissing ? <td colSpan={3} className="muted small">débit {s.fixed.kept ? 'de la pompe actuelle' : 'non documenté'}{s.fixed.kept && <> : <input className="no-print" inputMode="decimal" value={sim.exFlow} onChange={(e) => setSim({ exFlow: e.target.value })} placeholder="m³/h" aria-label="Débit de la pompe actuelle en m³/h" /> m³/h (facultatif)</>}</td> : SEASONS.map((x) => <Fragment key={x.id}>{cell(fl.fixed, x.id)}</Fragment>)}</tr>
+              <tr><th scope="row">Vitesse variable</th>{varMissing ? <td colSpan={3} className="muted small">{fl.reason ?? 'débit non documenté'}</td> : SEASONS.map((x) => <Fragment key={x.id}>{cell(fl.variable, x.id)}</Fragment>)}</tr>
+            </tbody>
+          </table>
+          <p className="turn-legend"><span className="q-dot ok" /> objectif atteint <span className="q-dot low" /> en dessous de l’objectif indicatif ({SEASONS.map((x) => num(sim.targets[x.id], 1)).join(' / ')} fois par jour selon la saison, à valider par le vendeur)</p>
+          <p className="turn-note">Estimation théorique : débit {s.fixed.kept && fl.qFixed !== null ? 'saisi' : 'catalogue'} × heures de filtration{fl.variable ? ' (débit proportionnel à la vitesse pour la variable)' : ''}. Le débit réel dépend des pertes de charge de l’installation.{!fl.headKnown ? ' Débit donné sans hauteur manométrique : estimation incertaine.' : ''}</p>
+        </>
+      )}
     </div>
   );
 }

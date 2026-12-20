@@ -14,7 +14,7 @@ import { cvTxt, eur, num, priceInput, today, watts } from './ui/format';
 import { Accordion, GearMenu, Icon } from './ui/Kit';
 import { Methodology } from './ui/Methodology';
 import { PumpPhoto, PumpPicker } from './ui/PumpPicker';
-import { Benefits, ComparisonTable, Essentials, ResultPanel, RoiSection, Vigilance } from './ui/Results';
+import { Benefits, ComparisonTable, Essentials, TurnoverBlock, ResultPanel, RoiSection, Vigilance } from './ui/Results';
 import { SettingsPanel } from './ui/SettingsPanel';
 import { EMPTY_SIM, Mode, runSimulation, Settings, SimInput } from './ui/simulation';
 
@@ -182,6 +182,7 @@ export default function App() {
                   </PumpPicker>
                 </Step>
                 {variableStep(2)}
+                {s && <TurnoverBlock s={s} sim={sim} setSim={setSim} />}
               </>
             )}
 
@@ -204,15 +205,15 @@ export default function App() {
                   <p className="small muted">Aucun modèle demandé · conserver la pompe = 0 € d’achat.</p>
                 </Step>
                 {variableStep(2)}
+                {s && <TurnoverBlock s={s} sim={sim} setSim={setSim} />}
                 <p className="small muted switch-hint">Remplacement de toute façon obligatoire ? <button className="link" onClick={() => setMode('new')}>Comparer deux pompes neuves</button></p>
               </>
             )}
 
             <p className="tariff-line">
-              <Icon name="leaf" size={16} /> Électricité : <strong>{num(settings.tariff.eurPerKWh, 4)} € TTC/kWh</strong> <span className="muted">({settings.tariff.label}, {settings.tariff.date})</span>
+              <Icon name="leaf" size={16} /> Électricité : <strong>{num(settings.tariff.eurPerKWh, 4)} € TTC/kWh</strong> <span className="muted" title={settings.tariff.label}>· tarif de {settings.tariff.date}</span>
               <button className="link" onClick={() => setPanel('settings')}>modifier</button>
             </p>
-            {ready && <Benefits />}
           </section>
 
           <aside className="summary">
@@ -228,13 +229,14 @@ export default function App() {
                 <p className="muted small">Le résultat s’affiche instantanément, avec les économies, le retour sur investissement et le PDF à remettre au client.</p>
               </section>
             ) : (
-              <ResultPanel s={s} tariff={settings.tariff.eurPerKWh} extra={<Essentials s={s} sim={sim} />} />
+              <ResultPanel s={s} tariff={settings.tariff.eurPerKWh} extra={<><div className="print-only"><TurnoverBlock s={s} sim={sim} setSim={setSim} /></div><Essentials s={s} sim={sim} /></>} />
             )}
             {s && anyResult && <p className="disclaimer">{DISCLAIMER}</p>}
             {s && ready && <div className="print-only"><Benefits /></div>}
           </aside>
         </div>
 
+        {s && ready && <div className="benefits-row no-print"><Benefits /></div>}
         {s && anyResult && (
           <div className="sections" key={runId}>
             <Accordion id="acc-roi" icon="chart" title="Retour sur investissement" subtitle="Économies et gain net sur 1, 5 et 10 ans · coût cumulé" print="always">
