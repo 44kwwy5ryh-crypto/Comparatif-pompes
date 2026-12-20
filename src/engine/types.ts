@@ -127,11 +127,26 @@ export interface SeasonDef {
   days: number;
 }
 
+/** Période de programme plus fine que la saison (ex. « Juillet et août »), rattachée à une saison. */
+export interface ProfilePeriod {
+  key: string;
+  season: SeasonId;
+  label: string;
+  months: string;
+  days: number;
+  slots: Slot[];
+}
+
 export interface SpeedProfile {
   id: string;
   name: string;
   seasons: Record<SeasonId, Slot[]>;
+  /** Facultatif : programme par périodes (ex. mois par mois). S'il est présent, il remplace `seasons` dans le calcul. */
+  periods?: ProfilePeriod[];
 }
+
+/** Consigne « arrêt » : pompe arrêtée sur la plage (0 W, aucun débit). */
+export const STOP = 'arret';
 
 export interface Extra {
   label: string;

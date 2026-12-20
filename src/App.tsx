@@ -10,6 +10,7 @@ import { CatalogManager } from './ui/CatalogManager';
 import { Details } from './ui/Details';
 import { Explainer } from './ui/Explainer';
 import { FiltrationCustomizer } from './ui/FiltrationCustomizer';
+import { DEFAULT_TURNOVER_TARGETS } from './engine/hydraulics';
 import { cvTxt, eur, num, priceInput, today, watts } from './ui/format';
 import { Accordion, GearMenu, Icon } from './ui/Kit';
 import { Methodology } from './ui/Methodology';
@@ -26,6 +27,7 @@ const DEFAULT_SETTINGS: Settings = {
   levelBySeason: {},
   extrasFixed: [],
   extrasVariable: [],
+  turnoverTargets: DEFAULT_TURNOVER_TARGETS,
 };
 
 type Panel = null | 'settings' | 'catalog' | 'method';
@@ -81,7 +83,7 @@ export default function App() {
 
   const fixedSel = catalog.find((p) => p.sku === sim.fixedSku) ?? null;
   const varSel = catalog.find((p) => p.sku === sim.varSku) ?? null;
-  const fixedHours = settings.fixedSchedule.reduce((a, m) => a + m.days * m.hoursPerDay, 0);
+  const fixedHours = (s?.fixedSchedule ?? settings.fixedSchedule).reduce((a, m) => a + m.days * m.hoursPerDay, 0);
 
   const variableStep = (n: number) => (
     <Step n={n} title="Pompe à vitesse variable" done={!!s?.variable.result}>
@@ -112,7 +114,7 @@ export default function App() {
   );
 
   return (
-    <div className="app">
+    <div className={`app${s?.optim.active ? ' has-plan' : ''}`}>
       <header className="topbar no-print">
         <button className="brand" onClick={newSim} aria-label="Nouvelle simulation (accueil)">
           <img src={logoUrl} alt="Irripiscine by Irrijardin" className="logo-img" />
@@ -136,7 +138,7 @@ export default function App() {
           <h1>{STORE_NAME} – Comparaison énergétique de pompes de piscine</h1>
         </div>
         <p>Simulation du {today()} · {mode === 'existing' ? 'Piscine existante : conservation de la pompe en place vs remplacement par une pompe variable' : 'Piscine neuve / remplacement obligatoire : pompe fixe vs pompe variable'}</p>
-        <p>Tarif : {num(settings.tariff.eurPerKWh, 4)} €/kWh TTC ({settings.tariff.label}, {settings.tariff.date}) · Pompe fixe : {num(fixedHours)} h/an · Pompe variable : {s?.variable.result?.profileName ?? '—'}{s?.customActive ? ' (la pompe fixe garde le programme standard)' : ''}{s?.flow.volume ? ` · Bassin : ${num(s.flow.volume)} m³` : ''}</p>
+        <p>Tarif : {num(settings.tariff.eurPerKWh, 4)} €/kWh TTC ({settings.tariff.label}, {settings.tariff.date}) · Pompe fixe : {num(fixedHours, 0)} h/an{s?.optim.fixedOptimized ? ' (adapté au volume du bassin)' : ''} · Pompe variable : {s?.variable.result?.profileName ?? '—'}{s?.customActive && !s.optim.fixedOptimized ? ' (la pompe fixe garde le programme standard)' : ''}{s?.flow.volume ? ` · Bassin : ${num(s.flow.volume)} m³` : ''}</p>
       </div>}
 
       {flash && <div className="flash no-print" role="status">{flash}</div>}
@@ -232,7 +234,7 @@ export default function App() {
               <ResultPanel s={s} tariff={settings.tariff.eurPerKWh} extra={<><div className="print-only"><TurnoverBlock s={s} sim={sim} setSim={setSim} /></div><Essentials s={s} sim={sim} /></>} />
             )}
             {s && anyResult && <p className="disclaimer">{DISCLAIMER}</p>}
-            {s && ready && <div className="print-only"><Benefits /></div>}
+            {s && ready && <div className="print-only print-benefits"><Benefits /></div>}
           </aside>
         </div>
 
@@ -245,8 +247,8 @@ export default function App() {
             <Accordion id="acc-cmp" icon="scale" title="Comparatif détaillé des pompes" subtitle="Prix, puissances, débit, heures, kWh et coût par saison" print="always">
               <ComparisonTable s={s} />
             </Accordion>
-            <Accordion id="acc-custom" icon="sliders" title="Personnaliser la filtration" subtitle="Facultatif : volume du bassin, plages horaires, vitesses, optimisation"
-              badge={<span className={`pill ${s.customActive ? 'on' : ''}`}>{s.customActive ? 'Personnalisé' : 'Standard'}</span>} print="never">
+            <Accordion id="acc-custom" icon="sliders" title="Personnaliser la filtration" subtitle="Facultatif : plages horaires, vitesses, débits, contraintes de l’installation"
+              badge={<span className={`pill ${s.customActive || s.optim.active ? 'on' : ''}`}>{s.customActive ? 'Personnalisé' : s.optim.active ? 'Optimisé' : 'Standard'}</span>} print="never">
               <FiltrationCustomizer s={s} sim={sim} setSim={setSim} settings={settings} embedded />
             </Accordion>
             <Accordion id="acc-hydro" icon="drop" title="Hydraulique et points de vigilance" subtitle="Dimensionnement, débit cible, profil retenu" print="always">

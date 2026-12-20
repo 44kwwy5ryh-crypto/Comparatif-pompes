@@ -4,6 +4,7 @@ import { DEFAULT_FIXED_SCHEDULE, DEFAULT_TARIFF, DEFAULT_VARIABLE_PROFILE } from
 import { NumField } from './NumField';
 import type { Settings } from './simulation';
 import { num } from './format';
+import { DEFAULT_TURNOVER_TARGETS } from '../engine/hydraulics';
 
 export function SettingsPanel({ settings, set, onClose }: { settings: Settings; set: (s: Settings) => void; onClose: () => void }) {
   const t = settings.tariff;
@@ -92,6 +93,19 @@ export function SettingsPanel({ settings, set, onClose }: { settings: Settings; 
           </div>
           <button className="btn ghost" onClick={() => set({ ...settings, profile: DEFAULT_VARIABLE_PROFILE })}>Profil par défaut</button>
           <label className="check"><input type="checkbox" checked={settings.allowBoost} onChange={(e) => set({ ...settings, allowBoost: e.target.checked })} /> Autoriser le mode boost (Calita 2 VS 105 %) : usage ponctuel uniquement, hors simulation par défaut</label>
+        </section>
+
+        <section>
+          <h3>Objectifs de renouvellement du bassin (optimisation des programmes)</h3>
+          <p className="small muted">Nombre de fois où le volume du bassin est filtré chaque jour. Objectifs indicatifs, utilisés par « Adapter au volume du bassin » et pour colorer la qualité de filtration ; à valider par le vendeur selon le bassin et sa fréquentation.</p>
+          <div className="row wrap">
+            {SEASONS.map((ss) => (
+              <label key={ss.id} className="field">{ss.label} ({ss.months}) : renouvellements / jour
+                <NumField value={settings.turnoverTargets[ss.id]} allowEmpty={false} min={0.1} max={24} onChange={(v) => v !== null && v > 0 && set({ ...settings, turnoverTargets: { ...settings.turnoverTargets, [ss.id]: v } })} />
+              </label>
+            ))}
+            <button className="btn ghost" onClick={() => set({ ...settings, turnoverTargets: DEFAULT_TURNOVER_TARGETS })}>Objectifs par défaut (3 / 2 / 1)</button>
+          </div>
         </section>
 
         <section>

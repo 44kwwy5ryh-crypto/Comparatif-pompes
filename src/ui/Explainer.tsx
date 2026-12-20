@@ -6,6 +6,8 @@ import { DATA_TYPE_LABEL, ESTIMATE_TYPES } from '../engine/types';
 import { DEFAULT_TARIFF } from '../data/defaults';
 import { eur, hour, kwh, num, ok, watts } from './format';
 import type { Settings, Simulation } from './simulation';
+import { STOP } from '../engine/types';
+import { OptimBadge } from './Results';
 
 const SEASON_COLOR: Record<string, string> = { high: '#e8833a', mid: '#2fa84f', winter: '#3b82c4' };
 const SEASON_ICON: Record<string, string> = { high: '☀️', mid: '🌤️', winter: '❄️' };
@@ -18,6 +20,7 @@ function shade(w: number, maxW: number) {
 }
 
 function setpointLabel(sl: SlotRow) {
+  if (sl.used === STOP) return 'arrêt';
   if (typeof sl.used === 'string') return `régime ${sl.used}`;
   return sl.display.replace(' vitesse', '').replace(/ \(≈.*\)$/, '');
 }
@@ -53,6 +56,8 @@ function Timeline({ s, maxW }: { s: SeasonResult; maxW: number }) {
   );
 }
 
+const SEASON_TARGET_TXT = (s: Simulation) => `${num(s.targets.high, 1)} renouvellements par jour en haute saison, ${num(s.targets.mid, 1)} en mi-saison et ${num(s.targets.winter, 1)} en hivernage`;
+
 export function Explainer({ s, settings }: { s: Simulation; settings: Settings }) {
   const f = s.fixed.result;
   const v = s.variable.result;
@@ -62,9 +67,11 @@ export function Explainer({ s, settings }: { s: Simulation; settings: Settings }
   const fixedHours = schedule.reduce((t, m) => t + m.hoursPerMonth, 0);
   const fixedBaseKWh = f ? f.kWh - f.extrasKWh : NaN;
   const maxW = v ? Math.max(1, ...v.seasons.flatMap((x) => x.slots.map((sl) => (Number.isFinite(sl.watts) ? sl.watts : 0)))) : 1;
-  const minSlot = v ? v.seasons.flatMap((x) => x.slots).filter((sl) => Number.isFinite(sl.watts)).sort((a, b) => a.watts - b.watts)[0] : undefined;
+  const minSlot = v ? v.seasons.flatMap((x) => x.slots).filter((sl) => Number.isFinite(sl.watts) && sl.used !== STOP).sort((a, b) => a.watts - b.watts)[0] : undefined;
   const variableKindTxt = v?.profileKind === 'level' ? 'régime' : v?.profileKind === 'pct_freq' ? 'fréquence (en % de 50 Hz)' : 'vitesse de rotation';
   const fixedName = s.fixed.kept ? 'votre pompe actuelle' : 'la pompe à vitesse fixe';
+  const hasStops = !!v && v.seasons.some((ss) => ss.hoursPerDay < 24);
+  const many = !!v && v.seasons.length > 3;
 
   return (
     <section className="explainer" aria-labelledby="explainer-title">
@@ -74,7 +81,7 @@ export function Explainer({ s, settings }: { s: Simulation; settings: Settings }
       {/* 1. Pompe fixe */}
       <div className="ex-block">
         <h3><span className="ex-num">1</span> Pompe à vitesse fixe : {s.fixed.kept ? 'pompe en place' : s.fixed.label}</h3>
-        <p>Une pompe à vitesse fixe tourne toujours à pleine puissance. On règle donc sa <strong>durée</strong> de filtration, plus longue en été qu'en hiver.</p>
+        <p>Une pompe à vitesse fixe tourne toujours à pleine puissance. On règle donc sa <strong>durée</strong> de filtration, plus longue en été qu'en hiver.{s.optim.fixedOptimized && <> Ici, les durées sont <strong>adaptées au volume de votre bassin</strong> ({num(s.flow.volume)} m³), avec les mêmes objectifs de renouvellement que la pompe variable.</>}</p>
         <div className="ex-fixed">
           <table className="tbl ex-months">
             <thead><tr><th>Mois</th><th>Heures de filtration par jour</th><th>Heures / mois</th></tr></thead>
@@ -110,15 +117,39 @@ export function Explainer({ s, settings }: { s: Simulation; settings: Settings }
           <p className="alert warn">{s.variable.error ?? 'Sélectionner une pompe à vitesse variable pour afficher ses programmes.'}</p>
         ) : (
           <>
-            <p>Une pompe à vitesse variable fonctionne <strong>en continu</strong>, mais adapte sa {variableKindTxt} selon le moment de la journée et la saison. Programme utilisé : <em>{v.profileName}</em>.</p>
+            {s.optim.active && <p><OptimBadge /></p>}
+            <p>{hasStops ? <>Une pompe à vitesse variable peut fonctionner <strong>longtemps à basse {v.profileKind === 'pct_freq' ? 'fréquence' : 'vitesse'}</strong> : ici, elle tourne le nombre d’heures nécessaire, puis s’arrête le reste de la journée.</> : <>Une pompe à vitesse variable fonctionne <strong>en continu</strong>, mais adapte sa {variableKindTxt} selon le moment de la journée et la saison.</>} Programme utilisé : <em>{v.profileName}</em>.</p>
             {v.corrections.length > 0 && <p className="ex-note">Programme adapté à ce modèle : {v.corrections.join(' ; ')}</p>}
             <div className="tl-legend">
               <span>Puissance absorbée :</span>
               <span className="tl-grad" style={{ background: `linear-gradient(90deg, ${shade(0, 1)}, ${shade(1, 1)})` }} />
               <span>faible → forte (jusqu'à {watts(maxW)})</span>
             </div>
+            {many ? (
+              <div className="scroll"><table className="tbl ex-periods">
+                <thead><tr><th>Période</th><th>Jours</th><th>Frise horaire (24 h)</th><th>Marche</th><th>Réglage</th><th>Puissance</th><th>kWh / jour</th><th>Eau filtrée / jour</th></tr></thead>
+                <tbody>
+                  {v.seasons.map((ss, si) => {
+                    const run = ss.slots.filter((sl) => sl.used !== STOP);
+                    const fv = s.flow.variable?.[si];
+                    return (
+                      <tr key={ss.key}>
+                        <td><span className="dot" style={{ background: SEASON_COLOR[ss.season.id] }} />{ss.season.label}</td>
+                        <td>{ss.days}</td>
+                        <td className="tl-cell"><Timeline s={ss} maxW={maxW} /></td>
+                        <td>{num(ss.hoursPerDay, 2)} h</td>
+                        <td>{run.map(setpointLabel).join(' / ') || 'arrêt'}</td>
+                        <td>{run.length ? run.map((sl) => watts(sl.watts)).join(' / ') : '0 W'}</td>
+                        <td>{num(ss.kWhPerDay, 3)}</td>
+                        <td>{fv && ok(fv.m3PerDay) ? `${num(fv.m3PerDay, 0)} m³${fv.turnovers != null ? ` · ${num(fv.turnovers, 1)} fois` : ''}` : '—'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table></div>
+            ) : (<>
             {v.seasons.map((ss, si) => (
-              <div key={ss.season.id} className="ex-season" style={{ borderLeftColor: SEASON_COLOR[ss.season.id] }}>
+              <div key={ss.key} className="ex-season" style={{ borderLeftColor: SEASON_COLOR[ss.season.id] }}>
                 <div className="ex-season-head">
                   <h4><span aria-hidden="true">{SEASON_ICON[ss.season.id]}</span> {ss.season.label} <span className="muted">· {ss.season.months} · {ss.days} jours</span></h4>
                   <div className="ex-season-stats">
@@ -147,13 +178,15 @@ export function Explainer({ s, settings }: { s: Simulation; settings: Settings }
                 </table></div>
               </div>
             ))}
+            </>)}
             <div className="ex-keys row-keys">
               <div className="ex-key"><span>Fonctionnement sur l'année</span><strong>{num(v.hours)} heures</strong></div>
               <div className="ex-key"><span>Consommation journalière moyenne</span><strong>{num((v.kWh - v.extrasKWh) / 365, 2)} kWh</strong></div>
               <div className="ex-key"><span>Consommation annuelle</span><strong>{kwh(v.kWh - v.extrasKWh)}</strong></div>
             </div>
             <p className="ex-formula">{v.seasons.map((ss) => `${num(ss.kWhPerDay, 3)} kWh × ${ss.days} j`).join(' + ')} = <strong>{kwh(v.kWh - v.extrasKWh)}</strong>{v.extrasKWh > 0 && <> (+ ajouts personnalisés {kwh(v.extrasKWh)})</>}</p>
-            {s.customActive && <p className="ex-note">Programme de filtration personnalisé pour votre bassin{s.flow.volume ? ` (${num(s.flow.volume)} m³)` : ''} : la pompe à vitesse fixe conserve son programme standard.</p>}
+            {s.customActive && <p className="ex-note">Programme de filtration personnalisé pour votre bassin{s.flow.volume ? ` (${num(s.flow.volume)} m³)` : ''} : la pompe à vitesse fixe conserve son programme {s.optim.fixedOptimized ? 'adapté au volume' : 'standard'}.</p>}
+            {s.optim.active && <p className="ex-note">{s.optim.mode === 'reference' ? 'Programme calculé pour filtrer chaque jour le même volume d’eau que la pompe à vitesse fixe, avec la consommation la plus faible possible.' : `Programme calculé pour atteindre ${SEASON_TARGET_TXT(s)} avec la consommation la plus faible possible.`} Vitesses et durées théoriques, à programmer et à valider sur votre installation.</p>}
             {s.flow.variable && <p className="small muted">Volumes filtrés : estimation théorique à partir du débit de la pompe ({num(s.flow.qFull)} m³/h à pleine vitesse{s.flow.qFromUser ? ', valeur saisie' : ''}) ; le débit réel dépend de votre installation.</p>}
             {v.isEstimate && <p className="ex-note">Certaines puissances sont des estimations ou des interpolations entre valeurs constructeur ; elles sont signalées dans le détail technique.</p>}
           </>
@@ -188,7 +221,7 @@ export function Explainer({ s, settings }: { s: Simulation; settings: Settings }
 
       {/* 4. Pédagogie */}
       <div className="ex-block ex-why">
-        <h3><span className="ex-num">4</span> Pourquoi tourner 24 h/24 peut coûter moins cher ?</h3>
+        <h3><span className="ex-num">4</span> {hasStops ? 'Pourquoi tourner plus longtemps peut coûter moins cher ?' : 'Pourquoi tourner 24 h/24 peut coûter moins cher ?'}</h3>
         <p>La consommation d'une pompe ne dépend pas seulement de sa durée de fonctionnement, mais surtout de sa <strong>puissance</strong>. Quand on réduit la vitesse d'une pompe, sa puissance électrique baisse beaucoup plus vite que sa vitesse : en tournant moins vite, elle consomme nettement moins, tout en continuant à faire circuler l'eau doucement à travers le filtre.</p>
         {minSlot && ok(s.fixed.p1W) && (
           <p>Dans cette simulation, à son réglage le plus bas ({setpointLabel(minSlot)}), la pompe variable absorbe <strong>{watts(minSlot.watts)}</strong>, contre <strong>{watts(s.fixed.p1W)}</strong> pour {fixedName}. C'est pourquoi elle peut fonctionner {num(v!.hours)} heures par an et consommer {ok(v?.kWh) && ok(f?.kWh) && v!.kWh < f!.kWh ? 'moins' : 'parfois autant ou plus'} que {fixedName} en {num(fixedHours)} heures.</p>

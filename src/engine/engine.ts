@@ -4,12 +4,14 @@ import {
   ESTIMATE_TYPES,
   Extra,
   FixedMonth,
+  ProfilePeriod,
   Pump,
   SeasonDef,
   SeasonId,
   Slot,
   SpeedProfile,
   VariableModel,
+  STOP,
 } from './types';
 
 export const SEASONS: SeasonDef[] = [
@@ -20,6 +22,14 @@ export const SEASONS: SeasonDef[] = [
 
 /** Mois d'avril à octobre (saison) vs novembre à mars (hivernage) */
 export const SEASON_MONTHS = ['Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre'];
+
+/** Périodes d'un programme : ses périodes propres si elles existent, sinon les trois saisons. */
+export function profilePeriods(profile: SpeedProfile): ProfilePeriod[] {
+  if (profile.periods && profile.periods.length) return profile.periods;
+  return SEASONS.map((s) => ({ key: s.id, season: s.id, label: s.label, months: s.months, days: s.days, slots: profile.seasons[s.id] ?? [] }));
+}
+
+export const isStop = (setpoint: number | string) => setpoint === STOP;
 
 // ---------------------------------------------------------------- validation
 
@@ -208,6 +218,7 @@ export function resolvePower(
   setpoint: number | string,
   opts: { allowBoost?: boolean; maxRpm?: number | null } = {}
 ): ResolvedPower {
+  if (setpoint === STOP) return { ok: true, setpointUsed: STOP, watts: 0, dataType: 'nominale', display: 'arrêt' };
   if (model.kind === 'levels') {
     const lvl = model.levels.find((l) => l.id === setpoint);
     if (!lvl) return { ok: false, setpointUsed: setpoint, watts: NaN, dataType: 'manquante', display: String(setpoint), error: `Régime « ${setpoint} » non disponible sur ce modèle (régimes : ${model.levels.map((l) => l.label).join(', ')}).` };
@@ -296,6 +307,8 @@ export interface SlotRow {
 }
 
 export interface SeasonResult {
+  /** identifiant de la période (= id de saison pour un programme saisonnier) */
+  key: string;
   season: SeasonDef;
   slots: SlotRow[];
   hoursPerDay: number;
@@ -333,12 +346,14 @@ export function computeVariable(input: VariableInput): VariableResult {
   const warnings: string[] = [];
   const corrections: string[] = [];
   if (!isFiniteNonNeg(tariff)) errors.push('Tarif invalide.');
-  const totalDays = SEASONS.reduce((t, s) => t + s.days, 0);
+  const periods = profilePeriods(profile);
+  const totalDays = periods.reduce((t, s) => t + s.days, 0);
   if (totalDays !== 365) errors.push('Les périodes ne couvrent pas 365 jours.');
   let anyEstimate = false;
 
-  const seasons: SeasonResult[] = SEASONS.map((season) => {
-    const slotsIn = profile.seasons[season.id] ?? [];
+  const seasons: SeasonResult[] = periods.map((per) => {
+    const season: SeasonDef = { id: per.season, label: per.label, months: per.months, days: per.days };
+    const slotsIn = per.slots;
     const v = validateSlots(slotsIn);
     v.forEach((e) => errors.push(`${season.label} : ${e}`));
     const slots: SlotRow[] = slotsIn.map((s) => {
@@ -361,12 +376,15 @@ export function computeVariable(input: VariableInput): VariableResult {
         error: r.error,
       };
     });
-    const hoursPerDay = slots.reduce((t, s) => t + s.hours, 0);
+    // heures de marche : les plages « arrêt » ne comptent pas
+    const running = slots.filter((s) => !isStop(s.used));
+    const hoursPerDay = running.reduce((t, s) => t + s.hours, 0);
     const kWhPerDay = slots.reduce((t, s) => t + s.kWhPerDay, 0);
     const kWh = kWhPerDay * season.days;
-    const numeric = slots.every((s) => typeof s.used === 'number');
-    const avgSetpoint = numeric && hoursPerDay > 0 ? slots.reduce((t, s) => t + (s.used as number) * s.hours, 0) / hoursPerDay : null;
+    const numeric = running.every((s) => typeof s.used === 'number');
+    const avgSetpoint = numeric && hoursPerDay > 0 ? running.reduce((t, s) => t + (s.used as number) * s.hours, 0) / hoursPerDay : null;
     return {
+      key: per.key,
       season,
       slots,
       hoursPerDay,
@@ -387,8 +405,8 @@ export function computeVariable(input: VariableInput): VariableResult {
   const winterKWh = seasons.filter((s) => s.season.id === 'winter').reduce((t, s) => t + s.kWh, 0);
   const seasonKWh = baseKWh - winterKWh;
   const kWh = baseKWh + ex;
-  const numericAll = seasons.every((s) => s.avgSetpoint !== null);
-  const avgSetpoint = numericAll && hours > 0 ? seasons.reduce((t, s) => t + (s.avgSetpoint as number) * s.hours, 0) / hours : null;
+  const numericAll = seasons.every((s) => s.avgSetpoint !== null || s.hoursPerDay === 0);
+  const avgSetpoint = numericAll && hours > 0 ? seasons.reduce((t, s) => t + (s.avgSetpoint ?? 0) * s.hours, 0) / hours : null;
   if (anyEstimate) warnings.push('Estimation : certaines puissances sont interpolées ou estimées, pas des données constructeur directes.');
   if (input.exploratoryNote) warnings.push(input.exploratoryNote);
   if (input.scenarioNote) warnings.push(input.scenarioNote);

@@ -43,6 +43,20 @@ La section dépliable « Personnaliser la filtration » permet, pour la simulati
 
 Le mode standard (programmes de `src/data/defaults.ts` et des Paramètres) reste la base commune et n'est jamais modifié par ces réglages. « Revenir au programme standard » annule la personnalisation. La pompe fixe garde toujours son programme standard. Fonctions pures dans `src/engine/hydraulics.ts`.
 
+## Modes de programme (sous le volume du bassin)
+
+- **Programme standard** : programmes saisonniers par défaut (base de comparaison commune).
+- **Adapter à la pompe de référence** : la pompe variable filtre chaque jour le même volume d'eau que la pompe fixe
+  (débit fixe × durée), mois par mois, avec la consommation la plus faible possible dans ses limites de vitesse.
+- **Adapter au volume du bassin** : les deux pompes visent les mêmes renouvellements par jour
+  (3 / 2 / 1 par défaut, modifiables dans Paramètres).
+- Débit variable = débit à pleine vitesse × % de vitesse (loi d'affinité) ; jamais déduit des CV.
+- « Autoriser les périodes d'arrêt » : sinon la pompe tourne 24 h/24 (vitesse minimale pouvant alors filtrer trop).
+- Contraintes (débit minimal, durée minimale, hivernage sans arrêt) dans « Personnaliser la filtration ».
+- Alerte de surdimensionnement fondée sur les débits et les besoins, badge « Programme optimisé pour votre bassin »
+  et tableau du programme retenu, à l'écran et dans le PDF.
+- Moteur : `src/engine/optimize.ts` ; exemple de contrôle E-Flo 40 m³ dans `optimize.test.ts` et `src/ui/simulation.test.ts`.
+
 ## Données et stockage
 
 - Catalogue initial : `src/data/catalog.ts`. Paramètres par défaut (tarif, programmes) : `src/data/defaults.ts`. Sources : `src/data/sources.ts`.

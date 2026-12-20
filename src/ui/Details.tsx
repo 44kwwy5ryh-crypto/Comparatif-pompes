@@ -45,7 +45,7 @@ export function Details({ fixed, variable, tariff, fixedLabel, variableLabel, fl
             const fv = flow?.variable?.[si];
             const maxW = Math.max(...variable.seasons.flatMap((x) => x.slots.map((sl) => (Number.isFinite(sl.watts) ? sl.watts : 0))), 1);
             return (
-              <div key={s.season.id} className="season-block">
+              <div key={s.key} className="season-block">
                 <h4>{s.season.label} ({s.season.months}) : {s.days} jours, {num(s.hours)} h</h4>
                 <div className="scroll">
                   <table className="tbl num">

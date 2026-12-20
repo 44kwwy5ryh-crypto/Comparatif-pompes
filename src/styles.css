@@ -423,6 +423,9 @@ input.invalid { border-color: var(--red); }
   #acc-explain .explainer { break-before: auto; }
   #acc-explain .acc-body { padding: 0; zoom: 0.95; }
   .summary { zoom: 0.84; }
+  .has-plan .summary { zoom: 0.8; }
+  .has-plan .print-benefits { display: none; }
+  .has-plan #acc-roi .acc-body, .has-plan #acc-cmp .acc-body, .has-plan #acc-hydro .acc-body { zoom: 0.86; }
   .bar-cap { display: none; }
   .vigil ul li { margin: 0; }
   .vigil li.dup-print { display: none; }
@@ -575,3 +578,50 @@ ul.alert { padding-left: 28px; }
 .se-w { color: #c2611f; font-weight: 600; white-space: nowrap; }
 .ex-dtype { font-size: 0.78rem; color: var(--amber); font-style: normal; }
 
+
+/* ---- Modes de programme et optimisation ---- */
+.optim-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 6px 0 4px; }
+.seg3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; border: 1px solid #cfe0f0; border-radius: 10px; overflow: hidden; background: #fff; }
+.seg3 button { border: 0; background: transparent; padding: 5px 6px; font: inherit; font-size: 12px; line-height: 1.2; font-weight: 600; color: #33506d; cursor: pointer; border-right: 1px solid #e1ecf6; text-align: center; }
+.seg3 button small { display: block; font-weight: 400; font-size: 10.5px; color: #6c7f93; }
+.seg3 button.on small { color: #e4f1fb; }
+.seg3 button:last-child { border-right: 0; }
+.seg3 button.on { background: var(--brand); color: #fff; font-weight: 600; }
+.seg3 button:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.optim-modes .check.hint { background: #fff6e5; border-radius: 6px; padding: 2px 6px; box-shadow: 0 0 0 1px #f2c46b; }
+.optim-modes input[inputmode] { width: 70px; }
+.optim-alerts { list-style: none; margin: 4px 0; padding: 0; display: grid; gap: 4px; }
+.optim-alerts li { font-size: 12px; line-height: 1.35; padding: 5px 8px; border-radius: 6px; border-left: 3px solid #e3a33b; background: #fff8ea; color: #6b4a0e; }
+.optim-alerts li.info { border-left-color: #8bb6dc; background: #f2f7fc; color: #2f4d6a; }
+.optim-badge { display: inline-flex; align-items: center; gap: 5px; background: #e6f6ea; color: #17733a; border: 1px solid #9fd8b0; border-radius: 999px; padding: 2px 10px; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.badge-row { margin: -4px 0 6px; }
+.optim-plan { margin-top: 6px; }
+.plan-toggle { display: flex; flex-wrap: wrap; text-align: left; max-width: 100%; align-items: center; gap: 8px; border: 0; background: none; padding: 2px 0; font: inherit; font-size: 12px; color: var(--blue); cursor: pointer; }
+.plan-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.plan-body { display: none; margin-top: 4px; }
+.plan-body.open { display: block; }
+.optim-plan-title { font-size: 12px; margin: 0 0 4px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: #33506d; }
+.plan-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+.plan-tbl th, .plan-tbl td { padding: 3px 6px; border-bottom: 1px solid #e8eef5; text-align: left; }
+.plan-tbl td:nth-child(4), .plan-tbl td:nth-child(5) { white-space: nowrap; }
+.plan-tbl th { font-weight: 600; color: #5b6b7f; font-size: 11px; }
+.stop-tag { display: inline-block; padding: 1px 8px; border-radius: 6px; background: #eef1f5; color: #5b6b7f; font-size: 12px; }
+.ex-periods .tl-cell { min-width: 180px; }
+.ex-periods .timeline .tl-ticks { display: none; }
+.ex-periods .timeline .tl-seg span { font-size: 9px; }
+@media (max-width: 640px) {
+  .seg3 button { font-size: 12px; padding: 6px 8px; }
+  .plan-tbl th:nth-child(5), .plan-tbl td:nth-child(5) { display: none; }
+}
+@media print {
+  .plan-body { display: block !important; }
+  .optim-alerts li.info { display: none; }
+  .optim-plan .turn-note { display: none; }
+  .optim-badge { -webkit-print-color-adjust: exact; print-color-adjust: exact; font-size: 9px; padding: 1px 7px; }
+  .optim-alerts li { font-size: 7.5px; padding: 2px 5px; }
+  .plan-tbl { font-size: 7.5px; }
+  .plan-tbl th, .plan-tbl td { padding: 1px 4px; }
+  .optim-plan-title { font-size: 8px; margin-bottom: 2px; }
+  .optim-plan { margin-top: 3px; }
+  .ex-periods { font-size: 8px; }
+}

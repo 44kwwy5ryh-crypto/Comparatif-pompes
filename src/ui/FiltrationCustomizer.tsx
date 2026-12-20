@@ -4,9 +4,9 @@
 import { useState } from 'react';
 import { SEASONS, slotDuration } from '../engine/engine';
 import type { SeasonResult } from '../engine/engine';
-import { clampProfile, moveBoundary, optimizeForVolume, removeSlot, setpointLimits, shiftSeason, splitLongestSlot } from '../engine/hydraulics';
+import { clampProfile, getPeriodSlots, moveBoundary, removeSlot, setPeriodSlots, setpointLimits, shiftSeason, splitLongestSlot } from '../engine/hydraulics';
+import { STOP } from '../engine/types';
 import type { SeasonId, Slot, SpeedProfile } from '../engine/types';
-import { DEFAULT_TURNOVER_TARGETS } from '../engine/hydraulics';
 import { eur, hour, kwh, num, ok, pct, watts } from './format';
 import { NumField } from './NumField';
 import type { Settings, SimInput, Simulation } from './simulation';
@@ -17,7 +17,6 @@ const SEASON_COLOR: Record<SeasonId, string> = { high: '#e8833a', mid: '#2fa84f'
 export function FiltrationCustomizer({ s, sim, setSim, settings, embedded }: { s: Simulation; sim: SimInput; setSim: (p: Partial<SimInput>) => void; settings: Settings; embedded?: boolean }) {
   const [openState, setOpen] = useState(false);
   const open = embedded || openState;
-  const [optNotes, setOptNotes] = useState<string[]>([]);
   const pump = s.variable.pump;
   const vRes = s.variable.result;
   const model = pump?.variableModel;
@@ -37,7 +36,7 @@ export function FiltrationCustomizer({ s, sim, setSim, settings, embedded }: { s
     setSim({
       custom: {
         key: pump.sku,
-        profile: { ...profile, id: 'custom', name: extra.optimized ?? (active && sim.custom!.optimized) ? 'Programme personnalisé (optimisé selon le volume)' : 'Programme personnalisé' },
+        profile: { ...profile, id: 'custom', name: 'Programme personnalisé' },
         multiLevelConfirmed: active ? sim.custom!.multiLevelConfirmed : false,
         optimized: active ? sim.custom!.optimized : false,
         notes: active ? sim.custom!.notes : [],
@@ -46,14 +45,8 @@ export function FiltrationCustomizer({ s, sim, setSim, settings, embedded }: { s
     });
   // une modification manuelle remplace le résultat de l'optimisation (les notes ne seraient plus exactes)
   const manual = { optimized: false, notes: [] as string[] };
-  const editSeason = (id: SeasonId, slots: Slot[]) => commit({ ...current, seasons: { ...current.seasons, [id]: slots } }, manual);
-
-  const optimize = () => {
-    const r = optimizeForVolume(start, model, s.flow.qFull, s.flow.volume, sim.targets, { allowBoost: settings.allowBoost, headKnown: s.flow.headKnown, flowFromUser: s.flow.qFromUser });
-    if (r.profile) { commit(r.profile, { optimized: true, notes: r.notes }); setOptNotes([]); }
-    else setOptNotes(r.notes);
-  };
-  const notes = optNotes.length ? optNotes : active ? sim.custom!.notes : [];
+  const editSeason = (key: string, slots: Slot[]) => commit(setPeriodSlots(current, key, slots), manual);
+  const o = s.optim;
 
   const c = s.comparison;
   const fl = s.flow;
@@ -70,13 +63,20 @@ export function FiltrationCustomizer({ s, sim, setSim, settings, embedded }: { s
 
       {open && (
         <div className="custom-body">
-          <p className="small muted">Le programme standard reste la base de comparaison commune. Les modifications ci-dessous ne valent que pour cette simulation et la pompe {s.variable.label} ; la pompe à vitesse fixe garde son programme standard.</p>
+          <p className="small muted">Le programme standard reste la base de comparaison commune. Les modifications ci-dessous ne valent que pour cette simulation et la pompe {s.variable.label} ; la pompe à vitesse fixe garde son programme {o.fixedOptimized ? 'adapté au volume du bassin' : 'standard'}. Point de départ : {o.active ? 'le programme optimisé' : active ? 'votre programme personnalisé' : 'le programme standard'}.</p>
 
           {/* Données du bassin */}
           <div className="row wrap top">
             <label className="field">Volume du bassin (m³)
               <input inputMode="decimal" value={sim.volume} onChange={(e) => setSim({ volume: e.target.value })} placeholder="facultatif" />
             </label>
+            {s.mode === 'new' && <label className="field">Débit de la pompe fixe (m³/h)
+              <input inputMode="decimal" value={sim.fixedFlow} onChange={(e) => setSim({ fixedFlow: e.target.value })} placeholder={s.fixed.pump?.flowM3h != null ? `catalogue : ${num(s.fixed.pump.flowM3h)}` : 'non documenté : à saisir'} />
+              <span className="small muted">{s.fixed.pump?.flowM3h != null ? `Catalogue : ${num(s.fixed.pump.flowM3h)} m³/h${s.fixed.pump.headMCE !== null ? ` à ${num(s.fixed.pump.headMCE)} mCE` : ''}` : 'Débit non documenté.'}{s.flow.qFixedFromUser && ' · valeur saisie utilisée'}</span>
+            </label>}
+            {s.mode === 'existing' && <label className="field">Débit de la pompe actuelle (m³/h)
+              <input inputMode="decimal" value={sim.exFlow} onChange={(e) => setSim({ exFlow: e.target.value })} placeholder="facultatif" />
+            </label>}
             <label className="field">Débit de la pompe variable à pleine vitesse (m³/h)
               <input inputMode="decimal" value={sim.flowFull} onChange={(e) => setSim({ flowFull: e.target.value })} placeholder={pump.flowM3h !== null ? `catalogue : ${num(pump.flowM3h)}` : 'non documenté : à saisir'} />
               <span className="small muted">
@@ -106,11 +106,11 @@ export function FiltrationCustomizer({ s, sim, setSim, settings, embedded }: { s
               <tbody>
                 {vRes.seasons.map((ss, i) => {
                   const vf = fl.variable?.[i];
-                  const ff = fl.fixed?.[i];
+                  const ff = fl.fixed?.find((x) => x.season === ss.season.id);
                   return (
-                    <tr key={ss.season.id}>
+                    <tr key={ss.key}>
                       <td><span className="dot" style={{ background: SEASON_COLOR[ss.season.id] }} />{ss.season.label}</td>
-                      <td>{ss.avgSetpoint !== null ? `${num(ss.avgSetpoint, 1)} %` : '—'}</td>
+                      <td>{ss.avgSetpoint !== null ? `${num(ss.avgSetpoint, 1)} %${ss.hoursPerDay < 24 ? ` · ${num(ss.hoursPerDay, 1)} h/j` : ''}` : ss.hoursPerDay === 0 ? 'arrêt' : '—'}</td>
                       <td>{watts(ss.avgPowerW)}</td>
                       <td>{num(ss.kWhPerDay, 2)}</td>
                       <td>{vf && ok(vf.m3PerDay) ? `≈ ${num(vf.m3PerDay, 0)} m³` : '—'}</td>
@@ -128,23 +128,24 @@ export function FiltrationCustomizer({ s, sim, setSim, settings, embedded }: { s
             {!fl.reason && !fl.headKnown && 'Débit catalogue donné sans hauteur manométrique : estimation d’autant plus incertaine.'}
           </p>
 
-          {/* Optimisation facultative */}
+          {/* Contraintes de l'installation, utilisées par l'optimisation (« Adapter à la pompe de référence » / « au volume ») */}
           <div className="optim">
             <div>
-              <strong>Optimiser selon le volume du bassin</strong>
-              <p className="small muted">Propose des vitesses pour atteindre un nombre de renouvellements par jour, en gardant la forme du programme et les limites de la pompe. Les objectifs sont des hypothèses de départ à valider par le vendeur.</p>
+              <strong>Contraintes de l’installation pour l’optimisation</strong>
+              <p className="small muted">Utilisées par « Adapter à la pompe de référence » et « Adapter au volume du bassin » (choix sous le volume du bassin). Mode actuel : <strong>{o.mode === 'standard' ? 'programme standard' : o.mode === 'reference' ? 'adapté à la pompe de référence' : 'adapté au volume du bassin'}</strong>. Objectifs de renouvellement : {SEASONS.map((x) => num(s.targets[x.id], 1)).join(' / ')} par jour (Paramètres).</p>
               <div className="row wrap">
-                {SEASONS.map((ss) => (
-                  <label key={ss.id} className="field">{ss.label} (renouv./j)
-                    <NumField value={sim.targets[ss.id]} allowEmpty={false} max={24} onChange={(v) => v !== null && setSim({ targets: { ...sim.targets, [ss.id]: v } })} />
-                  </label>
-                ))}
-                <button className="btn ghost small" onClick={() => setSim({ targets: DEFAULT_TURNOVER_TARGETS })}>Objectifs par défaut</button>
+                <label className="field">Débit minimal en marche (m³/h)
+                  <input inputMode="decimal" value={sim.minFlow} onChange={(e) => setSim({ minFlow: e.target.value, custom: null })} placeholder="skimmers, électrolyseur, PAC…" />
+                </label>
+                <label className="field">Durée minimale de marche (h/jour)
+                  <input inputMode="decimal" value={sim.minHours} onChange={(e) => setSim({ minHours: e.target.value, custom: null })} placeholder="ex. 4 pour le traitement" />
+                </label>
+                <label className="check small"><input type="checkbox" checked={sim.allowStops} onChange={(e) => setSim({ allowStops: e.target.checked, custom: null })} /> Autoriser les périodes d’arrêt</label>
+                <label className="check small"><input type="checkbox" checked={sim.winterNoStop} onChange={(e) => setSim({ winterNoStop: e.target.checked, custom: null })} /> Hivernage sans arrêt (hors gel)</label>
               </div>
+              <p className="small muted">Le débit minimal relève la vitesse minimale utilisée ; la durée minimale garantit un temps de marche quotidien (traitement, amorçage). La protection hors gel reste à assurer par la pompe ou un thermostat.</p>
             </div>
-            <button className="btn primary" onClick={optimize}>Optimiser selon le volume du bassin</button>
           </div>
-          {notes.length > 0 && <ul className="alert warn small">{notes.map((n) => <li key={n}>{n}</li>)}</ul>}
 
           {/* Éditeurs par période */}
           {isLevels && (
@@ -156,22 +157,22 @@ export function FiltrationCustomizer({ s, sim, setSim, settings, embedded }: { s
           <div className="season-editors">
             {vRes.seasons.map((ss) => (
               <SeasonEditor
-                key={ss.season.id}
+                key={ss.key}
                 ss={ss}
-                slots={current.seasons[ss.season.id]}
+                slots={getPeriodSlots(current, ss.key)}
                 maxW={maxW}
                 limits={limits}
                 freq={freq}
                 levels={model.kind === 'levels' ? model.levels.map((l) => ({ id: l.id, label: l.label })) : null}
                 canAdd={!isLevels || multiOk}
-                onChange={(slots) => editSeason(ss.season.id, slots)}
-                onShift={(d) => limits && commit(shiftSeason(current, ss.season.id, d, limits), manual)}
+                onChange={(slots) => editSeason(ss.key, slots)}
+                onShift={(d) => limits && commit(shiftSeason(current, ss.key, d, limits), manual)}
               />
             ))}
           </div>
 
           <div className="row wrap">
-            <button className="btn" disabled={!active} onClick={() => { setSim({ custom: null }); setOptNotes([]); }}>↺ Revenir au programme standard</button>
+            <button className="btn" disabled={!active && o.mode === 'standard'} onClick={() => setSim({ custom: null, optimMode: 'standard' })}>↺ Revenir au programme standard</button>
             {limits && <span className="small muted">Limites de cette pompe : {limits.min}–{limits.max} %{freq ? ` de fréquence (${limits.min / 2}–${limits.max / 2} Hz)` : ' de vitesse'}{pump.speedRange?.unit === 'rpm' ? ` (${num(pump.speedRange.min)}–${num(pump.speedRange.max)} tr/min)` : ''}.</span>}
           </div>
         </div>
@@ -205,7 +206,7 @@ function SeasonEditor(props: {
   return (
     <div className="season-editor" style={{ borderTopColor: SEASON_COLOR[ss.season.id] }}>
       <div className="se-head">
-        <h4>{ss.season.label} <span className="muted small">· {ss.season.months}</span></h4>
+        <h4>{ss.season.label} <span className="muted small">· {ss.season.months}{ss.hoursPerDay < 24 ? ` · marche ${num(ss.hoursPerDay, 1)} h/j` : ''}</span></h4>
         {limits && (
           <div className="shift" role="group" aria-label={`Ajuster toutes les consignes – ${ss.season.label}`}>
             {[-10, -5, 5, 10].map((d) => (
@@ -228,12 +229,15 @@ function SeasonEditor(props: {
               <select value={String(sl.setpoint)} onChange={(e) => onChange(slots.map((x, j) => (j === i ? { ...x, setpoint: e.target.value } : x)))} aria-label="Régime">
                 {levels.map((l) => <option key={l.id} value={l.id}>régime {l.label}</option>)}
               </select>
+            ) : sl.setpoint === STOP ? (
+              <div className="se-speed"><span className="stop-tag">arrêt</span><button className="btn small ghost" onClick={() => onChange(slots.map((x, j) => (j === i ? { ...x, setpoint: limits?.min ?? 50 } : x)))}>remettre en marche</button></div>
             ) : (
               <div className="se-speed">
                 <input type="range" min={limits?.min ?? 0} max={limits?.max ?? 100} step={1} value={typeof sl.setpoint === 'number' ? sl.setpoint : 0} aria-label={`Consigne plage ${i + 1}`} onChange={(e) => onChange(slots.map((x, j) => (j === i ? { ...x, setpoint: Number(e.target.value) } : x)))} />
                 <NumField value={typeof sl.setpoint === 'number' ? sl.setpoint : null} min={limits?.min} max={limits?.max} allowEmpty={false} suffix={freq ? `% · ${num(Number(sl.setpoint) / 2, 1)} Hz` : '%'} label={`consigne ${i + 1}`} onChange={(v) => v !== null && onChange(slots.map((x, j) => (j === i ? { ...x, setpoint: v } : x)))} />
               </div>
             )}
+            {!levels && sl.setpoint !== STOP && <button className="btn icon" title="Mettre cette plage à l’arrêt" aria-label={`Arrêt de la plage ${i + 1}`} onClick={() => onChange(slots.map((x, j) => (j === i ? { ...x, setpoint: STOP } : x)))}>⏸</button>}
             <span className="se-w small">{watts(ss.slots[i]?.watts)}</span>
             <button className="btn icon" aria-label={`Supprimer la plage ${hour(sl.start)}–${hour(sl.end)}`} disabled={slots.length <= 1} onClick={() => onChange(removeSlot(slots, i))}>✕</button>
           </div>

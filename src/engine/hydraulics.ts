@@ -1,7 +1,8 @@
 // Outils purs pour la personnalisation des programmes et l'estimation hydraulique.
 // Aucune dépendance au rendu. Le débit n'est JAMAIS déduit de la puissance en CV.
-import { SEASONS, slotDuration } from './engine';
+import { profilePeriods, SEASONS, slotDuration } from './engine';
 import type { FixedMonth, SeasonId, Slot, SpeedProfile, VariableModel } from './types';
+import { STOP } from './types';
 
 export interface SetpointLimits {
   min: number;
@@ -20,27 +21,35 @@ export function setpointLimits(model: VariableModel, allowBoost = false): Setpoi
 
 const clamp = (x: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, x));
 
+/** Plages d'une période (clé = id de saison, ou clé de période pour un programme par périodes). */
+export function getPeriodSlots(profile: SpeedProfile, key: string): Slot[] {
+  return profilePeriods(profile).find((p) => p.key === key)?.slots ?? [];
+}
+
+/** Remplace les plages d'une période, quel que soit le format du programme. */
+export function setPeriodSlots(profile: SpeedProfile, key: string, slots: Slot[]): SpeedProfile {
+  if (profile.periods && profile.periods.length) return { ...profile, periods: profile.periods.map((p) => (p.key === key ? { ...p, slots } : p)) };
+  return { ...profile, seasons: { ...profile.seasons, [key]: slots } };
+}
+
+const clampSlot = (sl: Slot, limits: SetpointLimits | null): Slot => ({
+  ...sl,
+  setpoint: limits && typeof sl.setpoint === 'number' ? clamp(sl.setpoint, limits.min, limits.max) : sl.setpoint,
+});
+
 /** Copie du programme, consignes ramenées dans les limites du modèle (point de départ du mode personnalisé). */
 export function clampProfile(profile: SpeedProfile, limits: SetpointLimits | null, name = 'Programme personnalisé'): SpeedProfile {
   const seasons = {} as Record<SeasonId, Slot[]>;
-  for (const s of SEASONS) {
-    seasons[s.id] = profile.seasons[s.id].map((sl) => ({
-      ...sl,
-      setpoint: limits && typeof sl.setpoint === 'number' ? clamp(sl.setpoint, limits.min, limits.max) : sl.setpoint,
-    }));
-  }
-  return { id: 'custom', name, seasons };
+  for (const s of SEASONS) seasons[s.id] = (profile.seasons[s.id] ?? []).map((sl) => clampSlot(sl, limits));
+  const out: SpeedProfile = { id: 'custom', name, seasons };
+  if (profile.periods && profile.periods.length) out.periods = profile.periods.map((p) => ({ ...p, slots: p.slots.map((sl) => clampSlot(sl, limits)) }));
+  return out;
 }
 
-/** Décale toutes les consignes d'une période de `delta` points, dans les limites du modèle. */
-export function shiftSeason(profile: SpeedProfile, season: SeasonId, delta: number, limits: SetpointLimits): SpeedProfile {
-  return {
-    ...profile,
-    seasons: {
-      ...profile.seasons,
-      [season]: profile.seasons[season].map((sl) => (typeof sl.setpoint === 'number' ? { ...sl, setpoint: clamp(sl.setpoint + delta, limits.min, limits.max) } : sl)),
-    },
-  };
+/** Décale toutes les consignes d'une période de `delta` points, dans les limites du modèle (les arrêts restent des arrêts). */
+export function shiftSeason(profile: SpeedProfile, season: SeasonId | string, delta: number, limits: SetpointLimits): SpeedProfile {
+  const slots = getPeriodSlots(profile, season).map((sl) => (typeof sl.setpoint === 'number' ? { ...sl, setpoint: clamp(sl.setpoint + delta, limits.min, limits.max) } : sl));
+  return setPeriodSlots(profile, season, slots);
 }
 
 /** Ajoute une plage en coupant la plus longue en deux : la couverture 24 h est conservée. */
@@ -89,6 +98,9 @@ export function flowAt(setpointPct: number, qFull: number): number {
 
 export interface SeasonFlow {
   season: SeasonId;
+  /** clé de période (= id de saison pour un programme saisonnier) */
+  key?: string;
+  days?: number;
   m3PerDay: number;
   turnovers: number | null;
 }
@@ -96,9 +108,9 @@ export interface SeasonFlow {
 /** Volume filtré par jour pour chaque période d'un programme variable. null si le débit ne peut pas être estimé. */
 export function variableDailyFlow(profile: SpeedProfile, model: VariableModel, qFull: number | null, volume: number | null): SeasonFlow[] | null {
   if (model.kind === 'levels' || qFull === null || !(qFull > 0)) return null;
-  return SEASONS.map((s) => {
-    const m3 = profile.seasons[s.id].reduce((t, sl) => (typeof sl.setpoint === 'number' ? t + flowAt(sl.setpoint, qFull) * slotDuration(sl) : NaN), 0);
-    return { season: s.id, m3PerDay: m3, turnovers: volume && volume > 0 && Number.isFinite(m3) ? m3 / volume : null };
+  return profilePeriods(profile).map((p) => {
+    const m3 = p.slots.reduce((t, sl) => (sl.setpoint === STOP ? t : typeof sl.setpoint === 'number' ? t + flowAt(sl.setpoint, qFull) * slotDuration(sl) : NaN), 0);
+    return { season: p.season, key: p.key, days: p.days, m3PerDay: m3, turnovers: volume && volume > 0 && Number.isFinite(m3) ? m3 / volume : null };
   });
 }
 
@@ -115,7 +127,7 @@ export function fixedDailyFlow(schedule: FixedMonth[], qFull: number | null, vol
     const days = months.reduce((t, m) => t + m.days, 0);
     const hours = months.reduce((t, m) => t + m.days * m.hoursPerDay, 0);
     const m3 = days > 0 ? (qFull * hours) / days : NaN;
-    return { season: s.id, m3PerDay: m3, turnovers: volume && volume > 0 ? m3 / volume : null };
+    return { season: s.id, key: s.id, days, m3PerDay: m3, turnovers: volume && volume > 0 ? m3 / volume : null };
   });
 }
 
@@ -191,3 +203,14 @@ export function optimizeForVolume(
 }
 
 const fmt = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+
+/** Moyenne par saison (pondérée par les jours) de volumes filtrés calculés par période. */
+export function flowBySeason(rows: SeasonFlow[] | null, volume: number | null): SeasonFlow[] | null {
+  if (!rows) return null;
+  return SEASONS.map((s) => {
+    const r = rows.filter((x) => x.season === s.id);
+    const days = r.reduce((t, x) => t + (x.days ?? 0), 0);
+    const m3 = days > 0 ? r.reduce((t, x) => t + x.m3PerDay * (x.days ?? 0), 0) / days : r.length === 1 ? r[0].m3PerDay : NaN;
+    return { season: s.id, key: s.id, days, m3PerDay: m3, turnovers: volume && volume > 0 && Number.isFinite(m3) ? m3 / volume : null };
+  });
+}

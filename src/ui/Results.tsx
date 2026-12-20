@@ -4,8 +4,9 @@ import { DATA_TYPE_LABEL, ESTIMATE_TYPES } from '../engine/types';
 import { CostBars, CumulativeChart } from './Charts';
 import { cvTxt, eur, kwh, num, ok, pct, watts } from './format';
 import { Icon } from './Kit';
-import { Fragment } from 'react';
+import { Fragment, useState } from 'react';
 import type { Settings, SimInput, Simulation } from './simulation';
+import type { OptimMode } from '../engine/optimize';
 import { targetFlow } from './simulation';
 
 export function headline(c: Comparison, estimate: boolean, kept: boolean): { tone: 'good' | 'bad' | 'neutral'; title: string; text: string } {
@@ -108,6 +109,7 @@ export function ResultPanel({ s, tariff, extra }: { s: Simulation | null; tariff
   const good = cc.S > 0;
   return (
     <section className={`result ${h.tone}`} aria-live="polite">
+      {s.optim.active && <div className="badge-row"><OptimBadge /></div>}
       <div className="hero-num">
         {good ? (
           <>
@@ -308,21 +310,27 @@ export function Vigilance({ s, sim, setSim }: { s: Simulation; sim: SimInput; se
   );
 }
 
-/** Nombre de fois où l'eau du bassin est filtrée par jour, pour chaque pompe et chaque période (estimation théorique). */
+/** Nombre de fois où l'eau du bassin est filtrée par jour, pour chaque pompe et chaque période (estimation théorique),
+ * et choix du mode de programme : standard, adapté à la pompe de référence, adapté au volume du bassin. */
 export function TurnoverBlock({ s, sim, setSim }: { s: Simulation; sim: SimInput; setSim: (p: Partial<SimInput>) => void }) {
   const fl = s.flow;
   const has = fl.volume !== null;
+  const T = s.targets;
   const cell = (rows: typeof fl.fixed, id: string) => {
     const r = rows?.find((x) => x.season === id);
     if (!r || !ok(r.m3PerDay) || r.turnovers == null) return <td className="muted">—</td>;
-    const target = sim.targets[id as keyof typeof sim.targets];
-    const good = r.turnovers >= target;
+    const target = T[id as keyof typeof T];
+    const good = r.turnovers >= target * 0.995;
     return <td className={good ? 'q-ok' : 'q-low'} title={`objectif indicatif : ${num(target, 1)} fois / jour`}><strong>{num(r.turnovers, 1)} fois</strong> <span>{num(r.m3PerDay, 0)} m³</span></td>;
   };
   const fixedMissing = has && !fl.fixed;
-  const varMissing = has && !fl.variable;
+  const varMissing = has && !fl.variableBySeason;
+  const o = s.optim;
+  const canOptim = !!s.variable.pump?.variableModel && s.variable.pump.variableModel.kind !== 'levels';
+  const setMode = (m: OptimMode) => setSim({ optimMode: m, custom: null });
+  const needExFlow = s.fixed.kept && fl.qFixed === null && o.mode !== 'standard';
   return (
-    <div className={`turn ${has ? '' : 'no-print'}`}>
+    <div className={`turn ${has || o.active ? '' : 'no-print'}`}>
       <div className="turn-head">
         <span className="turn-title"><Icon name="drop" size={16} /> Qualité de filtration</span>
         <label className="turn-vol no-print">Volume du bassin (cubage)
@@ -330,6 +338,26 @@ export function TurnoverBlock({ s, sim, setSim }: { s: Simulation; sim: SimInput
         </label>
         {has && <span className="print-only small">Bassin de {num(fl.volume)} m³</span>}
       </div>
+
+      {canOptim && (
+        <div className="optim-modes no-print">
+          <div className="seg3" role="radiogroup" aria-label="Programme de filtration">
+            {([['standard', 'Programme standard', 'programmes saisonniers'], ['reference', 'Adapter à la pompe de référence', 'même eau filtrée'], ['volume', 'Adapter au volume du bassin', '3 / 2 / 1 renouv. par jour']] as [OptimMode, string, string][]).map(([m, l, sub]) => (
+              <button key={m} role="radio" aria-checked={o.mode === m} className={o.mode === m ? 'on' : ''} onClick={() => setMode(m)}>{l}<small>{m === 'volume' ? `${SEASONS.map((x) => num(T[x.id], 1)).join(' / ')} renouv. par jour` : sub}</small></button>
+            ))}
+          </div>
+          {o.mode !== 'standard' && (
+            <label className={`check small ${o.suggestStops ? 'hint' : ''}`}>
+              <input type="checkbox" checked={sim.allowStops} onChange={(e) => setSim({ allowStops: e.target.checked, custom: null })} /> Autoriser les périodes d’arrêt
+            </label>
+          )}
+          {needExFlow && <label className="small">Débit de la pompe actuelle <input inputMode="decimal" value={sim.exFlow} onChange={(e) => setSim({ exFlow: e.target.value })} placeholder="m³/h" aria-label="Débit de la pompe actuelle en m³/h" /> m³/h</label>}
+        </div>
+      )}
+      {o.blocked && o.mode !== 'standard' && <p className="small warn-text no-print">{o.blocked} Programme standard conservé.</p>}
+      {s.customActive && o.mode !== 'standard' && <p className="small muted no-print">Programme modifié à la main dans « Personnaliser la filtration » : il remplace le programme optimisé.</p>}
+      {o.alerts.some((a) => a.tone === 'warn') && <ul className="optim-alerts">{o.alerts.filter((a) => a.tone === 'warn').map((a) => <li key={a.text} className={a.tone}>{a.text}</li>)}</ul>}
+
       {!has ? (
         <p className="small muted">{s.fixed.result || s.variable.result ? 'Indiquez le volume (cubage) du bassin pour voir combien de fois l’eau est filtrée chaque jour avec chaque pompe : un indicateur de la qualité de filtration.' : 'Facultatif : le cubage permet de voir combien de fois l’eau est filtrée chaque jour (qualité de filtration).'}</p>
       ) : (
@@ -337,14 +365,65 @@ export function TurnoverBlock({ s, sim, setSim }: { s: Simulation; sim: SimInput
           <table className="turn-tbl">
             <thead><tr><th>par jour</th>{SEASONS.map((x) => <th key={x.id} title={x.months}>{x.id === 'winter' ? 'Hivernage' : x.label}<span>{x.months}</span></th>)}</tr></thead>
             <tbody>
-              <tr><th scope="row">{fixedName(s)}</th>{fixedMissing ? <td colSpan={3} className="muted small">débit {s.fixed.kept ? 'de la pompe actuelle' : 'non documenté'}{s.fixed.kept && <> : <input className="no-print" inputMode="decimal" value={sim.exFlow} onChange={(e) => setSim({ exFlow: e.target.value })} placeholder="m³/h" aria-label="Débit de la pompe actuelle en m³/h" /> m³/h (facultatif)</>}</td> : SEASONS.map((x) => <Fragment key={x.id}>{cell(fl.fixed, x.id)}</Fragment>)}</tr>
-              <tr><th scope="row">Vitesse variable</th>{varMissing ? <td colSpan={3} className="muted small">{fl.reason ?? 'débit non documenté'}</td> : SEASONS.map((x) => <Fragment key={x.id}>{cell(fl.variable, x.id)}</Fragment>)}</tr>
+              <tr><th scope="row">{fixedName(s)}</th>{fixedMissing ? <td colSpan={3} className="muted small">débit {s.fixed.kept ? 'de la pompe actuelle' : 'non documenté'}{s.fixed.kept && !needExFlow && <> : <input className="no-print" inputMode="decimal" value={sim.exFlow} onChange={(e) => setSim({ exFlow: e.target.value })} placeholder="m³/h" aria-label="Débit de la pompe actuelle en m³/h" /> m³/h (facultatif)</>}</td> : SEASONS.map((x) => <Fragment key={x.id}>{cell(fl.fixed, x.id)}</Fragment>)}</tr>
+              <tr><th scope="row">Vitesse variable</th>{varMissing ? <td colSpan={3} className="muted small">{fl.reason ?? 'débit non documenté'}</td> : SEASONS.map((x) => <Fragment key={x.id}>{cell(fl.variableBySeason, x.id)}</Fragment>)}</tr>
             </tbody>
           </table>
-          <p className="turn-legend"><span className="q-dot ok" /> objectif atteint <span className="q-dot low" /> en dessous de l’objectif indicatif ({SEASONS.map((x) => num(sim.targets[x.id], 1)).join(' / ')} fois par jour selon la saison, à valider par le vendeur)</p>
-          <p className="turn-note">Estimation théorique : débit {s.fixed.kept && fl.qFixed !== null ? 'saisi' : 'catalogue'} × heures de filtration{fl.variable ? ' (débit proportionnel à la vitesse pour la variable)' : ''}. Le débit réel dépend des pertes de charge de l’installation.{!fl.headKnown ? ' Débit donné sans hauteur manométrique : estimation incertaine.' : ''}</p>
+          <p className="turn-legend"><span className="q-dot ok" /> objectif atteint <span className="q-dot low" /> en dessous de l’objectif indicatif ({SEASONS.map((x) => num(T[x.id], 1)).join(' / ')} fois par jour selon la saison, à valider par le vendeur)</p>
+          <p className="turn-note print-only">Estimation théorique : débit {s.fixed.kept && fl.qFixed !== null ? 'saisi' : 'catalogue'} × heures de filtration{fl.variable ? ' (débit proportionnel à la vitesse pour la variable)' : ''}. Le débit réel dépend des pertes de charge de l’installation.{!fl.headKnown ? ' Débit donné sans hauteur manométrique : estimation incertaine.' : ''}</p>
         </>
       )}
+      {o.active && <OptimPlanTable s={s} />}
+      {!o.active && o.alerts.some((a) => a.tone === 'info') && <ul className="optim-alerts">{o.alerts.filter((a) => a.tone === 'info').map((a) => <li key={a.text} className="info">{a.text}</li>)}</ul>}
     </div>
   );
+}
+
+/** Programmes effectivement retenus par l'optimisation (écran et PDF). */
+export function OptimPlanTable({ s }: { s: Simulation }) {
+  const o = s.optim;
+  const [open, setOpen] = useState(false);
+  if (!o.active || !o.plans) return null;
+  const fixedHoursOf = (season: string, refHours?: number) => {
+    if (refHours !== undefined) return refHours;
+    return o.fixedPlans?.find((p) => p.season === season)?.hours;
+  };
+  const freq = s.variable.pump?.variableModel?.kind === 'cubic_freq';
+  return (
+    <div className="optim-plan">
+      <button className="plan-toggle no-print" aria-expanded={open} onClick={() => setOpen(!open)}><OptimBadge /> <span>{open ? 'Masquer' : 'Voir'} le programme retenu ({o.plans.length} périodes)</span> <Icon name="chevron" size={14} /></button>
+      <div className={`plan-body ${open ? 'open' : ''}`}>
+      <p className="optim-plan-title"><span className="print-only"><OptimBadge /></span> {o.mode === 'reference' ? 'Même volume d’eau filtré chaque jour que la pompe de référence' : `Objectifs : ${SEASONS.map((x) => `${num(s.targets[x.id], 1)} renouvellement(s)/j ${x.id === 'high' ? 'en haute saison' : x.id === 'mid' ? 'en mi-saison' : 'en hivernage'}`).join(', ')}`}</p>
+      <table className="plan-tbl">
+        <thead><tr><th>Période</th><th>{fixedName(s)} (marche / jour)</th><th>Vitesse variable (marche / jour)</th><th>{freq ? 'Fréquence' : 'Vitesse'}</th><th>Puissance</th><th>Eau filtrée / jour</th></tr></thead>
+        <tbody>
+          {o.plans.map((p) => {
+            const fh = fixedHoursOf(p.season, p.refHours);
+            return (
+              <tr key={p.key}>
+                <td>{p.label}</td>
+                <td>{fh === undefined ? 'programme standard' : hm(fh)}</td>
+                <td>{hm(p.hours)}{p.hours < 24 ? ' + arrêt' : ''}</td>
+                <td>{num(p.speed, 2)} %</td>
+                <td>{num(p.watts, 0)} W</td>
+                <td>{num(p.achieved, 0)} m³{p.status === 'excess' ? ' (au-delà du besoin)' : p.status === 'insufficient' ? ' (besoin non atteint)' : ''}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="turn-note">Programme théorique calculé par le simulateur : le moins énergivore qui atteint le volume visé, dans les limites de la pompe{o.fixedOptimized ? ' ; la pompe fixe est elle aussi réglée sur le même objectif' : ''}. Vitesses et durées à programmer et à valider sur l’installation (amorçage, traitement, PAC, hors gel).</p>
+      {o.alerts.filter((a) => a.tone === 'info').map((a) => <p key={a.text} className="turn-note">{a.text}</p>)}
+      </div>
+    </div>
+  );
+}
+
+export function OptimBadge() {
+  return <span className="optim-badge"><Icon name="check" size={13} /> Programme optimisé pour votre bassin</span>;
+}
+
+function hm(h: number) {
+  const t = Math.round(h * 60);
+  return `${Math.floor(t / 60)} h ${String(t % 60).padStart(2, '0')}`;
 }
